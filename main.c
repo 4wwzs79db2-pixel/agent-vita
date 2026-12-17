@@ -276,9 +276,11 @@ static void render_raycast(uint32_t *fb, const Level *lvl, float px, float py, f
     clear_screen(fb, lvl->floor_color, lvl->ceil_color);
 
     float fov = 1.0471975f; /* ~60 degrees */
+    float half_tan = tanf(fov * 0.5f);
+
     for (int col = 0; col < SCREEN_W; col++) {
         float camera_x = (2.0f * col) / (float)SCREEN_W - 1.0f;
-        float ray_angle = angle + atanf(camera_x * tanf(fov * 0.5f));
+        float ray_angle = angle + atanf(camera_x * half_tan);
 
         float ray_dx = cosf(ray_angle);
         float ray_dy = sinf(ray_angle);
@@ -311,8 +313,10 @@ static void render_raycast(uint32_t *fb, const Level *lvl, float px, float py, f
         int hit = 0;
         int side = 0;
         int tile_hit = 1;
+        int steps = 0;
 
-        while (!hit) {
+        while (!hit && steps < 64) {
+            steps++;
             if (side_dist_x < side_dist_y) {
                 side_dist_x += delta_dist_x;
                 map_x += step_x;
@@ -336,9 +340,10 @@ static void render_raycast(uint32_t *fb, const Level *lvl, float px, float py, f
             ? ((map_x - px + (1 - step_x) * 0.5f) / (fabsf(ray_dx) < 1e-6f ? 1e-6f : ray_dx))
             : ((map_y - py + (1 - step_y) * 0.5f) / (fabsf(ray_dy) < 1e-6f ? 1e-6f : ray_dy));
 
-        if (perp_wall_dist < 0.05f) perp_wall_dist = 0.05f;
+        if (!isfinite(perp_wall_dist) || perp_wall_dist < 0.05f) perp_wall_dist = 0.05f;
 
         int line_height = (int)(SCREEN_H / perp_wall_dist);
+        if (line_height > SCREEN_H * 4) line_height = SCREEN_H * 4;
         int draw_start = -line_height / 2 + SCREEN_H / 2;
         int draw_end = line_height / 2 + SCREEN_H / 2;
 
@@ -380,7 +385,9 @@ int main(int argc, char *argv[]) {
     size_t fb_size = (SCREEN_W * SCREEN_H * sizeof(uint32_t) + 0xFFF) & ~0xFFF;
     SceUID memblock = sceKernelAllocMemBlock("AgentVitaFB", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, fb_size, NULL);
     void *fb_ptr = NULL;
-    sceKernelGetMemBlockBase(memblock, &fb_ptr);
+    if (memblock >= 0) {
+        sceKernelGetMemBlockBase(memblock, &fb_ptr);
+    }
     uint32_t *framebuffer = (uint32_t *)fb_ptr;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
