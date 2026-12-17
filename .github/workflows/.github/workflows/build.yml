@@ -1,0 +1,42 @@
+name: Build Agent Vita VPK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake make ninja-build git curl wget python3
+
+      - name: Install VitaSDK
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          sudo mkdir -p $VITASDK
+          sudo chown -R $USER:$USER $VITASDK
+          wget -q https://github.com/vitasdk/vdpm/releases/latest/download/vdpm-linux-x64.tar.bz2 -O vdpm.tar.bz2
+          tar -xf vdpm.tar.bz2 -C $VITASDK --strip-components=1 || true
+          echo "$VITASDK/bin" >> $GITHUB_PATH
+
+      - name: Build VPK
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          export PATH="$VITASDK/bin:$PATH"
+          mkdir -p build
+          cd build
+          cmake -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" ..
+          make -j$(nproc)
+
+      - name: Upload VPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-vita-vpk
+          path: build/agent_vita.vpk
