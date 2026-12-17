@@ -9,6 +9,7 @@
 
 #define SCREEN_W 960
 #define SCREEN_H 544
+#define SCREEN_PITCH 1024
 #define MAP_W 16
 #define MAP_H 16
 #define NUM_LEVELS 8
@@ -232,13 +233,13 @@ static const Level LEVELS[NUM_LEVELS] = {
 static void clear_screen(uint32_t *fb, uint32_t floor_col, uint32_t ceil_col) {
     int half = SCREEN_H / 2;
     for (int y = 0; y < half; y++) {
-        uint32_t *row = &fb[y * SCREEN_W];
+        uint32_t *row = &fb[y * SCREEN_PITCH];
         for (int x = 0; x < SCREEN_W; x++) {
             row[x] = ceil_col;
         }
     }
     for (int y = half; y < SCREEN_H; y++) {
-        uint32_t *row = &fb[y * SCREEN_W];
+        uint32_t *row = &fb[y * SCREEN_PITCH];
         for (int x = 0; x < SCREEN_W; x++) {
             row[x] = floor_col;
         }
@@ -250,7 +251,7 @@ static void draw_vline(uint32_t *fb, int x, int y0, int y1, uint32_t color) {
     if (y0 < 0) y0 = 0;
     if (y1 >= SCREEN_H) y1 = SCREEN_H - 1;
     for (int y = y0; y <= y1; y++) {
-        fb[y * SCREEN_W + x] = color;
+        fb[y * SCREEN_PITCH + x] = color;
     }
 }
 
@@ -259,7 +260,7 @@ static void draw_rect(uint32_t *fb, int x0, int y0, int w, int h, uint32_t color
         if (y < 0 || y >= SCREEN_H) continue;
         for (int x = x0; x < x0 + w; x++) {
             if (x < 0 || x >= SCREEN_W) continue;
-            fb[y * SCREEN_W + x] = color;
+            fb[y * SCREEN_PITCH + x] = color;
         }
     }
 }
@@ -382,13 +383,17 @@ int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
-    size_t fb_size = (SCREEN_W * SCREEN_H * sizeof(uint32_t) + 0xFFF) & ~0xFFF;
-    SceUID memblock = sceKernelAllocMemBlock("AgentVitaFB", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, fb_size, NULL);
-    void *fb_ptr = NULL;
-    if (memblock >= 0) {
-        sceKernelGetMemBlockBase(memblock, &fb_ptr);
-    }
-    uint32_t *framebuffer = (uint32_t *)fb_ptr;
+    size_t single_fb_size = (SCREEN_PITCH * SCREEN_H * sizeof(uint32_t) + 0xFFFFF) & ~0xFFFFF;
+    SceUID mem0 = sceKernelAllocMemBlock("AgentVitaFB0", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, single_fb_size, NULL);
+    SceUID mem1 = sceKernelAllocMemBlock("AgentVitaFB1", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, single_fb_size, NULL);
+
+    void *ptr0 = NULL;
+    void *ptr1 = NULL;
+    if (mem0 >= 0) sceKernelGetMemBlockBase(mem0, &ptr0);
+    if (mem1 >= 0) sceKernelGetMemBlockBase(mem1, &ptr1);
+
+    uint32_t *fb[2] = { (uint32_t *)ptr0, (uint32_t *)ptr1 };
+    int buf_idx = 0;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
 
@@ -457,18 +462,23 @@ int main(int argc, char *argv[]) {
             angle = LEVELS[current_level].spawn_angle;
         }
 
-        if (framebuffer) {
-            render_raycast(framebuffer, &LEVELS[current_level], px, py, angle);
+        uint32_t *active_fb = fb[buf_idx];
+        if (active_fb) {
+            render_raycast(active_fb, &LEVELS[current_level], px, py, angle);
 
             SceDisplayFrameBuf framebuf;
             framebuf.size = sizeof(SceDisplayFrameBuf);
-            framebuf.base = framebuffer;
-            framebuf.pitch = SCREEN_W;
+            framebuf.base = active_fb;
+            framebuf.pitch = SCREEN_PITCH;
             framebuf.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
             framebuf.width = SCREEN_W;
             framebuf.height = SCREEN_H;
 
             sceDisplaySetFrameBuf(&framebuf, SCE_DISPLAY_SETBUF_NEXTFRAME);
+
+            if (fb[1 - buf_idx]) {
+                buf_idx = 1 - buf_idx;
+            }
         }
 
         sceDisplayWaitVblankStart();
