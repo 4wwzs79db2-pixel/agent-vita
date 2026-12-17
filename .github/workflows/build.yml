@@ -8,23 +8,16 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk:latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake make ninja-build git curl wget python3
-
-      - name: Install VitaSDK
-        run: |
-          export VITASDK=/usr/local/vitasdk
-          sudo mkdir -p $VITASDK
-          sudo chown -R $USER:$USER $VITASDK
-          wget -q https://github.com/vitasdk/vdpm/releases/latest/download/vdpm-linux-x64.tar.bz2 -O vdpm.tar.bz2
-          tar -xf vdpm.tar.bz2 -C $VITASDK --strip-components=1 || true
-          echo "$VITASDK/bin" >> $GITHUB_PATH
+          apt-get update
+          apt-get install -y cmake make ninja-build
 
       - name: Build VPK
         run: |
