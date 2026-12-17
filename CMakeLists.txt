@@ -26,6 +26,7 @@ target_link_libraries(${PROJECT_NAME}
   SceCtrl_stub
   SceSysmodule_stub
   SceKernelThreadMgr_stub
+  SceKernel_stub
   m
 )
 
