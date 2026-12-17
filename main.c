@@ -1,8 +1,10 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <math.h>
 
 #define SCREEN_W 960
@@ -23,8 +25,6 @@ typedef struct {
     uint32_t wall_color;
     int grid[MAP_H][MAP_W];
 } Level;
-
-static uint32_t framebuffer[SCREEN_W * SCREEN_H] __attribute__((aligned(64)));
 
 static const Level LEVELS[NUM_LEVELS] = {
     {
@@ -229,37 +229,37 @@ static const Level LEVELS[NUM_LEVELS] = {
     }
 };
 
-static void clear_screen(uint32_t floor_col, uint32_t ceil_col) {
+static void clear_screen(uint32_t *fb, uint32_t floor_col, uint32_t ceil_col) {
     int half = SCREEN_H / 2;
     for (int y = 0; y < half; y++) {
-        uint32_t *row = &framebuffer[y * SCREEN_W];
+        uint32_t *row = &fb[y * SCREEN_W];
         for (int x = 0; x < SCREEN_W; x++) {
             row[x] = ceil_col;
         }
     }
     for (int y = half; y < SCREEN_H; y++) {
-        uint32_t *row = &framebuffer[y * SCREEN_W];
+        uint32_t *row = &fb[y * SCREEN_W];
         for (int x = 0; x < SCREEN_W; x++) {
             row[x] = floor_col;
         }
     }
 }
 
-static void draw_vline(int x, int y0, int y1, uint32_t color) {
+static void draw_vline(uint32_t *fb, int x, int y0, int y1, uint32_t color) {
     if (x < 0 || x >= SCREEN_W) return;
     if (y0 < 0) y0 = 0;
     if (y1 >= SCREEN_H) y1 = SCREEN_H - 1;
     for (int y = y0; y <= y1; y++) {
-        framebuffer[y * SCREEN_W + x] = color;
+        fb[y * SCREEN_W + x] = color;
     }
 }
 
-static void draw_rect(int x0, int y0, int w, int h, uint32_t color) {
+static void draw_rect(uint32_t *fb, int x0, int y0, int w, int h, uint32_t color) {
     for (int y = y0; y < y0 + h; y++) {
         if (y < 0 || y >= SCREEN_H) continue;
         for (int x = x0; x < x0 + w; x++) {
             if (x < 0 || x >= SCREEN_W) continue;
-            framebuffer[y * SCREEN_W + x] = color;
+            fb[y * SCREEN_W + x] = color;
         }
     }
 }
@@ -272,8 +272,8 @@ static int is_solid(const Level *lvl, float x, float y) {
     return (tile == 1 || tile == 2);
 }
 
-static void render_raycast(const Level *lvl, float px, float py, float angle) {
-    clear_screen(lvl->floor_color, lvl->ceil_color);
+static void render_raycast(uint32_t *fb, const Level *lvl, float px, float py, float angle) {
+    clear_screen(fb, lvl->floor_color, lvl->ceil_color);
 
     float fov = 1.0471975f; /* ~60 degrees */
     for (int col = 0; col < SCREEN_W; col++) {
@@ -362,20 +362,26 @@ static void render_raycast(const Level *lvl, float px, float py, float angle) {
         b = (uint8_t)(b * shade);
 
         uint32_t final_col = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-        draw_vline(col, draw_start, draw_end, final_col);
+        draw_vline(fb, col, draw_start, draw_end, final_col);
     }
 
     /* Simple crosshair */
-    draw_rect(SCREEN_W / 2 - 8, SCREEN_H / 2 - 1, 16, 2, 0xFF00FF66);
-    draw_rect(SCREEN_W / 2 - 1, SCREEN_H / 2 - 8, 2, 16, 0xFF00FF66);
+    draw_rect(fb, SCREEN_W / 2 - 8, SCREEN_H / 2 - 1, 16, 2, 0xFF00FF66);
+    draw_rect(fb, SCREEN_W / 2 - 1, SCREEN_H / 2 - 8, 2, 16, 0xFF00FF66);
 
     /* Level indicator bar in top-left */
-    draw_rect(16, 16, 12 + lvl->id * 16, 14, 0xFF00D4FF);
+    draw_rect(fb, 16, 16, 12 + lvl->id * 16, 14, 0xFF00D4FF);
 }
 
 int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
+
+    size_t fb_size = (SCREEN_W * SCREEN_H * sizeof(uint32_t) + 0xFFF) & ~0xFFF;
+    SceUID memblock = sceKernelAllocMemBlock("AgentVitaFB", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, fb_size, NULL);
+    void *fb_ptr = NULL;
+    sceKernelGetMemBlockBase(memblock, &fb_ptr);
+    uint32_t *framebuffer = (uint32_t *)fb_ptr;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
 
@@ -444,17 +450,20 @@ int main(int argc, char *argv[]) {
             angle = LEVELS[current_level].spawn_angle;
         }
 
-        render_raycast(&LEVELS[current_level], px, py, angle);
+        if (framebuffer) {
+            render_raycast(framebuffer, &LEVELS[current_level], px, py, angle);
 
-        SceDisplayFrameBuf framebuf;
-        framebuf.size = sizeof(SceDisplayFrameBuf);
-        framebuf.base = framebuffer;
-        framebuf.pitch = SCREEN_W;
-        framebuf.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-        framebuf.width = SCREEN_W;
-        framebuf.height = SCREEN_H;
+            SceDisplayFrameBuf framebuf;
+            framebuf.size = sizeof(SceDisplayFrameBuf);
+            framebuf.base = framebuffer;
+            framebuf.pitch = SCREEN_W;
+            framebuf.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+            framebuf.width = SCREEN_W;
+            framebuf.height = SCREEN_H;
 
-        sceDisplaySetFrameBuf(&framebuf, SCE_DISPLAY_SETBUF_NEXTFRAME);
+            sceDisplaySetFrameBuf(&framebuf, SCE_DISPLAY_SETBUF_NEXTFRAME);
+        }
+
         sceDisplayWaitVblankStart();
     }
 
