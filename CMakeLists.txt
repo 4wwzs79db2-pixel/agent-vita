@@ -23,7 +23,10 @@ add_executable(${PROJECT_NAME}
 
 target_link_libraries(${PROJECT_NAME}
   vitaGL
+  vitaShaRK
+  SceShaccCgExt_stub
   mathneon
+  taihen_stub
   SceDisplay_stub
   SceCtrl_stub
   SceGxm_stub
