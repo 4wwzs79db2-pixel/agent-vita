@@ -14,27 +14,20 @@
 #define MAP_W 16
 #define MAP_H 16
 #define NUM_LEVELS 8
+#define TEX_SIZE 64
+#define NUM_TEX 5
 
-/* Tile types:
-   0 = floor
-   1 = solid wall
-   2 = door (toggle with Triangle)
-   3 = exit / extraction
-   4 = ladder (climb with Triangle or Up)
-   5 = bridge deck (elevated walkway)
-*/
 typedef struct {
     int id;
     const char *name;
-    const char *objective;
     float spawn_x;
     float spawn_y;
     float spawn_angle;
     float spawn_z;
-    uint32_t floor_color;
-    uint32_t ceil_color;
-    uint32_t wall_color;
-    uint32_t bridge_color;
+    uint32_t floor_tint;
+    uint32_t ceil_tint;
+    uint32_t wall_tint;
+    uint32_t bridge_tint;
     int grid[MAP_H][MAP_W];
     float elev[MAP_H][MAP_W];
 } Level;
@@ -42,10 +35,9 @@ typedef struct {
 static Level LEVELS[NUM_LEVELS] = {
     {
         .id = 1,
-        .name = "LEVEL 1: DAM",
-        .objective = "Cross the dam bridge to control",
+        .name = "DAM",
         .spawn_x = 2.5f, .spawn_y = 2.5f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF282828, .ceil_color = 0xFF141820, .wall_color = 0xFF506070, .bridge_color = 0xFF9A7B4F,
+        .floor_tint = 0xFF8C9298, .ceil_tint = 0xFF556270, .wall_tint = 0xFFB8C4D0, .bridge_tint = 0xFFD0A868,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
@@ -85,10 +77,9 @@ static Level LEVELS[NUM_LEVELS] = {
     },
     {
         .id = 2,
-        .name = "LEVEL 2: FACILITY",
-        .objective = "Unlock the upper security wing",
+        .name = "FACILITY",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.2f, .spawn_z = 0.0f,
-        .floor_color = 0xFF20252A, .ceil_color = 0xFF101216, .wall_color = 0xFF4A5A6A, .bridge_color = 0xFF6B7B8C,
+        .floor_tint = 0xFF7B8894, .ceil_tint = 0xFF3E4854, .wall_tint = 0xFFA4B6C8, .bridge_tint = 0xFF8CA0B4,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1},
@@ -128,10 +119,9 @@ static Level LEVELS[NUM_LEVELS] = {
     },
     {
         .id = 3,
-        .name = "LEVEL 3: RUNWAY",
-        .objective = "Climb the tower and clear the hangar",
+        .name = "RUNWAY",
         .spawn_x = 2.0f, .spawn_y = 7.5f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF2B2822, .ceil_color = 0xFF161822, .wall_color = 0xFF6A5844, .bridge_color = 0xFFA68B5B,
+        .floor_tint = 0xFF9A9284, .ceil_tint = 0xFF495870, .wall_tint = 0xFFD2B896, .bridge_tint = 0xFFE0BE82,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
@@ -171,40 +161,88 @@ static Level LEVELS[NUM_LEVELS] = {
     },
     {
         .id = 4,
-        .name = "LEVEL 4: SEVERNAYA",
-        .objective = "Reach the upper radar deck",
+        .name = "SEVERNAYA",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF222830, .ceil_color = 0xFF0E1218, .wall_color = 0xFF486878, .bridge_color = 0xFF6B8E9E
+        .floor_tint = 0xFFA8BAC8, .ceil_tint = 0xFF3A4D62, .wall_tint = 0xFF9AC2D8, .bridge_tint = 0xFF8FB4C8
     },
     {
         .id = 5,
-        .name = "LEVEL 5: ARCHIVES",
-        .objective = "Cross the archive balcony",
+        .name = "ARCHIVES",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF2A2420, .ceil_color = 0xFF14100E, .wall_color = 0xFF705848, .bridge_color = 0xFF9C7A63
+        .floor_tint = 0xFF9B8878, .ceil_tint = 0xFF4A3D34, .wall_tint = 0xFFD0AE8E, .bridge_tint = 0xFFC29B76
     },
     {
         .id = 6,
-        .name = "LEVEL 6: STREETS",
-        .objective = "Take the overpass through the city",
+        .name = "STREETS",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF262628, .ceil_color = 0xFF12141A, .wall_color = 0xFF5A5A64, .bridge_color = 0xFF8C8C96
+        .floor_tint = 0xFF868690, .ceil_tint = 0xFF464D5E, .wall_tint = 0xFFB8B8C6, .bridge_tint = 0xFF9EA2B0
     },
     {
         .id = 7,
-        .name = "LEVEL 7: JUNGLES",
-        .objective = "Ascend the temple walkway",
+        .name = "JUNGLES",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF1E2B1E, .ceil_color = 0xFF0E160E, .wall_color = 0xFF3E6842, .bridge_color = 0xFF7A6A4B
+        .floor_tint = 0xFF6B8B6A, .ceil_tint = 0xFF355238, .wall_tint = 0xFF88BE8E, .bridge_tint = 0xFFB49B6B
     },
     {
         .id = 8,
-        .name = "LEVEL 8: CRADLE",
-        .objective = "Cross the cradle bridge to extract",
+        .name = "CRADLE",
         .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
-        .floor_color = 0xFF282028, .ceil_color = 0xFF120E14, .wall_color = 0xFF7A4868, .bridge_color = 0xFFB07D9E
+        .floor_tint = 0xFF907A90, .ceil_tint = 0xFF46364E, .wall_tint = 0xFFD098BC, .bridge_tint = 0xFFD8B0C8
     }
 };
+
+static uint32_t TEXTURES[NUM_TEX][TEX_SIZE * TEX_SIZE];
+
+static uint32_t tint_color(uint32_t base, uint32_t tint, float shade) {
+    uint32_t r = (((base >> 16) & 0xFF) * ((tint >> 16) & 0xFF)) / 255;
+    uint32_t g = (((base >> 8) & 0xFF) * ((tint >> 8) & 0xFF)) / 255;
+    uint32_t b = ((base & 0xFF) * (tint & 0xFF)) / 255;
+
+    r = (uint32_t)(r * shade);
+    g = (uint32_t)(g * shade);
+    b = (uint32_t)(b * shade);
+
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static void generate_textures(void) {
+    for (int y = 0; y < TEX_SIZE; y++) {
+        for (int x = 0; x < TEX_SIZE; x++) {
+            /* 0: Concrete / bunker wall with panel seams */
+            int seam = (x % 32 == 0 || y % 16 == 0);
+            int rivet = ((x % 32 == 4 || x % 32 == 28) && (y % 16 == 4));
+            uint32_t c0 = seam ? 0xFF4A5058 : (rivet ? 0xFFD0D8E0 : 0xFFA4ACB4);
+            TEXTURES[0][y * TEX_SIZE + x] = c0;
+
+            /* 1: Door with steel frame & lock strip */
+            int border = (x < 4 || x >= TEX_SIZE - 4 || y < 4 || y >= TEX_SIZE - 4);
+            int handle = (x >= 46 && x <= 54 && y >= 28 && y <= 38);
+            uint32_t c1 = handle ? 0xFFFFCC33 : (border ? 0xFF39424C : 0xFF6B8DA8);
+            TEXTURES[1][y * TEX_SIZE + x] = c1;
+
+            /* 2: Extraction / exit beacon wall */
+            int stripe = ((x + y) / 8) % 2;
+            int core = (x >= 18 && x < 46 && y >= 14 && y < 50);
+            uint32_t c2 = core ? 0xFF5CFF88 : (stripe ? 0xFF1F7A3E : 0xFF144D28);
+            TEXTURES[2][y * TEX_SIZE + x] = c2;
+
+            /* 3: Ladder with rails and rungs */
+            int rail = (x >= 10 && x <= 14) || (x >= 50 && x <= 54);
+            int rung = (y % 10 < 3) && (x >= 10 && x <= 54);
+            uint32_t c3 = (rail || rung) ? 0xFFF2B84B : 0xFF382C20;
+            TEXTURES[3][y * TEX_SIZE + x] = c3;
+
+            /* 4: Floor / bridge grate tile */
+            int grid_line = (x % 16 == 0 || y % 16 == 0);
+            int cross = (x % 16 == 8 && y % 16 == 8);
+            uint32_t c4 = cross ? 0xFFE6E8EC : (grid_line ? 0xFF424850 : 0xFF9AA2AA);
+            TEXTURES[4][y * TEX_SIZE + x] = c4;
+        }
+    }
+}
 
 static void init_levels(void) {
     const int copy_from[5] = { 1, 0, 2, 0, 2 };
@@ -215,39 +253,13 @@ static void init_levels(void) {
     }
 }
 
-static void clear_screen(uint32_t *fb, uint32_t floor_col, uint32_t ceil_col, int horizon) {
-    if (horizon < 0) horizon = 0;
-    if (horizon > SCREEN_H) horizon = SCREEN_H;
-
-    for (int y = 0; y < horizon; y++) {
-        uint32_t *row = &fb[y * SCREEN_PITCH];
-        for (int x = 0; x < SCREEN_W; x++) {
-            row[x] = ceil_col;
-        }
-    }
-    for (int y = horizon; y < SCREEN_H; y++) {
-        uint32_t *row = &fb[y * SCREEN_PITCH];
-        for (int x = 0; x < SCREEN_W; x++) {
-            row[x] = floor_col;
-        }
-    }
-}
-
-static void draw_vline(uint32_t *fb, int x, int y0, int y1, uint32_t color) {
-    if (x < 0 || x >= SCREEN_W) return;
-    if (y0 < 0) y0 = 0;
-    if (y1 >= SCREEN_H) y1 = SCREEN_H - 1;
-    for (int y = y0; y <= y1; y++) {
-        fb[y * SCREEN_PITCH + x] = color;
-    }
-}
-
 static void draw_rect(uint32_t *fb, int x0, int y0, int w, int h, uint32_t color) {
     for (int y = y0; y < y0 + h; y++) {
         if (y < 0 || y >= SCREEN_H) continue;
+        uint32_t *row = &fb[y * SCREEN_PITCH];
         for (int x = x0; x < x0 + w; x++) {
             if (x < 0 || x >= SCREEN_W) continue;
-            fb[y * SCREEN_PITCH + x] = color;
+            row[x] = color;
         }
     }
 }
@@ -263,7 +275,149 @@ static int is_solid(const Level *lvl, float x, float y, float player_z) {
     return 0;
 }
 
-static void render_raycast(
+static void render_floor_ceiling(
+    uint32_t *fb,
+    const Level *lvl,
+    float px,
+    float py,
+    float angle,
+    int horizon,
+    float fov_rad
+) {
+    float dir_x = cosf(angle);
+    float dir_y = sinf(angle);
+    float plane_len = tanf(fov_rad * 0.5f);
+    float plane_x = -dir_y * plane_len;
+    float plane_y = dir_x * plane_len;
+
+    float ray_dir_x0 = dir_x - plane_x;
+    float ray_dir_y0 = dir_y - plane_y;
+    float ray_dir_x1 = dir_x + plane_x;
+    float ray_dir_y1 = dir_y + plane_y;
+
+    float pos_z = 0.5f * SCREEN_H;
+
+    for (int y = 0; y < SCREEN_H; y++) {
+        int is_floor = (y > horizon);
+        float p = is_floor ? (float)(y - horizon) : (float)(horizon - y);
+        if (p < 1.0f) continue;
+
+        float row_dist = pos_z / p;
+        float shade = 1.0f / (1.0f + row_dist * 0.08f);
+        if (shade < 0.14f) shade = 0.14f;
+
+        float floor_step_x = row_dist * (ray_dir_x1 - ray_dir_x0) / SCREEN_W;
+        float floor_step_y = row_dist * (ray_dir_y1 - ray_dir_y0) / SCREEN_W;
+
+        float floor_x = px + row_dist * ray_dir_x0;
+        float floor_y = py + row_dist * ray_dir_y0;
+
+        uint32_t *row = &fb[y * SCREEN_PITCH];
+        for (int x = 0; x < SCREEN_W; x += 2) {
+            int cell_x = (int)floor_x;
+            int cell_y = (int)floor_y;
+            int tx = ((int)(floor_x * TEX_SIZE)) & (TEX_SIZE - 1);
+            int ty = ((int)(floor_y * TEX_SIZE)) & (TEX_SIZE - 1);
+
+            uint32_t col;
+            if (is_floor) {
+                int tile = (cell_x >= 0 && cell_x < MAP_W && cell_y >= 0 && cell_y < MAP_H)
+                    ? lvl->grid[cell_y][cell_x] : 0;
+                uint32_t tex = TEXTURES[4][ty * TEX_SIZE + tx];
+                uint32_t tint = (tile == 5) ? lvl->bridge_tint : lvl->floor_tint;
+                if (tile == 3) tint = 0xFF52E07A;
+                col = tint_color(tex, tint, shade * (tile == 5 ? 1.12f : 0.85f));
+            } else {
+                uint32_t tex = TEXTURES[0][ty * TEX_SIZE + tx];
+                col = tint_color(tex, lvl->ceil_tint, shade * 0.55f);
+            }
+
+            row[x] = col;
+            if (x + 1 < SCREEN_W) row[x + 1] = col;
+
+            floor_x += floor_step_x * 2.0f;
+            floor_y += floor_step_y * 2.0f;
+        }
+    }
+}
+
+static void render_hud_minimap(uint32_t *fb, const Level *lvl, float px, float py, float angle, float pz, int zoomed, int shoot_flash) {
+    /* Minimap top-left */
+    int scale = 5;
+    int ox = 14;
+    int oy = 14;
+    draw_rect(fb, ox - 2, oy - 2, MAP_W * scale + 4, MAP_H * scale + 4, 0xCC0B1016);
+
+    for (int y = 0; y < MAP_H; y++) {
+        for (int x = 0; x < MAP_W; x++) {
+            int t = lvl->grid[y][x];
+            uint32_t c = 0xFF1D242C;
+            if (t == 1) c = 0xFF6B7785;
+            else if (t == 2) c = 0xFF4CA3D8;
+            else if (t == 3) c = 0xFF38E06A;
+            else if (t == 4) c = 0xFFF2B84B;
+            else if (t == 5) c = 0xFFD0A868;
+            draw_rect(fb, ox + x * scale, oy + y * scale, scale - 1, scale - 1, c);
+        }
+    }
+
+    int ppx = ox + (int)(px * scale);
+    int ppy = oy + (int)(py * scale);
+    draw_rect(fb, ppx - 2, ppy - 2, 5, 5, 0xFFFF4444);
+    draw_rect(fb, ppx + (int)(cosf(angle) * 6) - 1, ppy + (int)(sinf(angle) * 6) - 1, 3, 3, 0xFFFFFF66);
+
+    /* GoldenEye-style bottom status bar */
+    int bar_y = SCREEN_H - 42;
+    draw_rect(fb, 0, bar_y, SCREEN_W, 42, 0xE60B0F14);
+    draw_rect(fb, 0, bar_y, SCREEN_W, 2, 0xFF2B4C65);
+
+    /* Health bar */
+    draw_rect(fb, 20, bar_y + 12, 180, 18, 0xFF242B33);
+    draw_rect(fb, 20, bar_y + 12, 155, 18, 0xFF29B865);
+
+    /* Elevation / altitude indicator */
+    int alt_fill = (int)(pz * 80.0f) + 12;
+    if (alt_fill > 120) alt_fill = 120;
+    draw_rect(fb, SCREEN_W / 2 - 60, bar_y + 14, 120, 14, 0xFF242B33);
+    draw_rect(fb, SCREEN_W / 2 - 60, bar_y + 14, alt_fill, 14, 0xFFF2B84B);
+
+    /* Ammo / zoom status on right */
+    draw_rect(fb, SCREEN_W - 200, bar_y + 12, 180, 18, 0xFF242B33);
+    draw_rect(fb, SCREEN_W - 200, bar_y + 12, zoomed ? 180 : 120, 18, zoomed ? 0xFF38C6FF : 0xFFE06638);
+
+    /* Viewmodel / Scope */
+    if (!zoomed) {
+        int gx = SCREEN_W / 2 + 120;
+        int gy = SCREEN_H - 148 + (shoot_flash ? -16 : 0);
+        draw_rect(fb, gx + 16, gy, 36, 110, 0xFF2C323A);
+        draw_rect(fb, gx + 24, gy - 42, 18, 52, 0xFF1A1E24);
+        draw_rect(fb, gx + 28, gy - 54, 10, 14, 0xFF0E1014);
+        if (shoot_flash) {
+            draw_rect(fb, gx + 10, gy - 92, 46, 38, 0xFFFFD84D);
+            draw_rect(fb, gx + 22, gy - 108, 22, 22, 0xFFFFFFFF);
+        }
+    } else {
+        int cx = SCREEN_W / 2;
+        int cy = (SCREEN_H - 42) / 2;
+        draw_rect(fb, 0, 0, SCREEN_W, 38, 0xFF070A0E);
+        draw_rect(fb, 0, SCREEN_H - 80, SCREEN_W, 38, 0xFF070A0E);
+        draw_rect(fb, 0, 0, 170, SCREEN_H, 0xFF070A0E);
+        draw_rect(fb, SCREEN_W - 170, 0, 170, SCREEN_H, 0xFF070A0E);
+        draw_rect(fb, cx - 140, cy - 1, 280, 2, 0xFF42F59B);
+        draw_rect(fb, cx - 1, cy - 140, 2, 280, 0xFF42F59B);
+    }
+
+    /* Crosshair */
+    int cx = SCREEN_W / 2;
+    int cy = (SCREEN_H - 42) / 2;
+    uint32_t ch = shoot_flash ? 0xFFFF4D4D : 0xFF42F59B;
+    draw_rect(fb, cx - 10, cy - 1, 8, 2, ch);
+    draw_rect(fb, cx + 3, cy - 1, 8, 2, ch);
+    draw_rect(fb, cx - 1, cy - 10, 2, 8, ch);
+    draw_rect(fb, cx - 1, cy + 3, 2, 8, ch);
+}
+
+static void render_scene(
     uint32_t *fb,
     const Level *lvl,
     float px,
@@ -277,7 +431,10 @@ static void render_raycast(
     int shoot_flash
 ) {
     int horizon = (SCREEN_H / 2) + (int)pitch;
-    clear_screen(fb, lvl->floor_color, lvl->ceil_color, horizon);
+    if (horizon < 60) horizon = 60;
+    if (horizon > SCREEN_H - 80) horizon = SCREEN_H - 80;
+
+    render_floor_ceiling(fb, lvl, px, py, angle, horizon, fov_rad);
 
     float half_tan = tanf(fov_rad * 0.5f);
 
@@ -345,6 +502,14 @@ static void render_raycast(
 
         if (!isfinite(perp_wall_dist) || perp_wall_dist < 0.05f) perp_wall_dist = 0.05f;
 
+        float wall_x = (side == 0) ? (py + perp_wall_dist * ray_dy) : (px + perp_wall_dist * ray_dx);
+        wall_x -= floorf(wall_x);
+        int tex_x = (int)(wall_x * TEX_SIZE);
+        if (side == 0 && ray_dx > 0) tex_x = TEX_SIZE - tex_x - 1;
+        if (side == 1 && ray_dy < 0) tex_x = TEX_SIZE - tex_x - 1;
+        if (tex_x < 0) tex_x = 0;
+        if (tex_x >= TEX_SIZE) tex_x = TEX_SIZE - 1;
+
         float wall_elev = (map_x >= 0 && map_x < MAP_W && map_y >= 0 && map_y < MAP_H) ? lvl->elev[map_y][map_x] : 0.0f;
         float rel_h = (wall_elev - pz) * (float)SCREEN_H;
 
@@ -355,54 +520,31 @@ static void render_raycast(
         int draw_start = -line_height / 2 + horizon + z_offset;
         int draw_end = line_height / 2 + horizon + z_offset;
 
-        uint32_t base_col = lvl->wall_color;
-        if (tile_hit == 2) base_col = 0xFF3A7CA5;
-        if (tile_hit == 3) base_col = 0xFF38B000;
-        if (tile_hit == 4) base_col = 0xFFE09F3E;
+        int tex_id = 0;
+        uint32_t tint = lvl->wall_tint;
+        if (tile_hit == 2) { tex_id = 1; tint = 0xFF9CD0F0; }
+        else if (tile_hit == 3) { tex_id = 2; tint = 0xFFFFFFFF; }
+        else if (tile_hit == 4) { tex_id = 3; tint = 0xFFFFFFFF; }
 
-        uint8_t r = (base_col >> 16) & 0xFF;
-        uint8_t g = (base_col >> 8) & 0xFF;
-        uint8_t b = base_col & 0xFF;
+        float shade = 1.0f / (1.0f + perp_wall_dist * 0.075f);
+        if (side == 1) shade *= 0.72f;
+        if (tex_x == 0 || tex_x == TEX_SIZE - 1) shade *= 0.78f;
+        if (shade < 0.16f) shade = 0.16f;
 
-        if (side == 1) {
-            r = (uint8_t)(r * 0.7f);
-            g = (uint8_t)(g * 0.7f);
-            b = (uint8_t)(b * 0.7f);
+        int y0 = draw_start < 0 ? 0 : draw_start;
+        int y1 = draw_end >= SCREEN_H ? SCREEN_H - 1 : draw_end;
+        float step_y_tex = (float)TEX_SIZE / (float)(line_height > 0 ? line_height : 1);
+        float tex_pos = (y0 - draw_start) * step_y_tex;
+
+        for (int y = y0; y <= y1; y++) {
+            int tex_y = ((int)tex_pos) & (TEX_SIZE - 1);
+            tex_pos += step_y_tex;
+            uint32_t base = TEXTURES[tex_id][tex_y * TEX_SIZE + tex_x];
+            fb[y * SCREEN_PITCH + col] = tint_color(base, tint, shade);
         }
-
-        float shade = 1.0f / (1.0f + perp_wall_dist * 0.08f);
-        r = (uint8_t)(r * shade);
-        g = (uint8_t)(g * shade);
-        b = (uint8_t)(b * shade);
-
-        uint32_t final_col = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-        draw_vline(fb, col, draw_start, draw_end, final_col);
     }
 
-    if (!zoomed) {
-        int gun_x = SCREEN_W / 2 + 120;
-        int gun_y = SCREEN_H - 120 + (shoot_flash ? -14 : 0);
-        draw_rect(fb, gun_x, gun_y, 70, 120, 0xFF2B2F36);
-        draw_rect(fb, gun_x + 18, gun_y - 45, 22, 55, 0xFF1A1D22);
-        if (shoot_flash) {
-            draw_rect(fb, gun_x + 12, gun_y - 82, 34, 34, 0xFFFFCC00);
-        }
-    } else {
-        draw_rect(fb, 0, 0, SCREEN_W, 48, 0xFF090C10);
-        draw_rect(fb, 0, SCREEN_H - 48, SCREEN_W, 48, 0xFF090C10);
-        draw_rect(fb, 0, 0, 140, SCREEN_H, 0xFF090C10);
-        draw_rect(fb, SCREEN_W - 140, 0, 140, SCREEN_H, 0xFF090C10);
-    }
-
-    uint32_t ch_col = shoot_flash ? 0xFFFF4444 : 0xFF00FF66;
-    draw_rect(fb, SCREEN_W / 2 - 8, SCREEN_H / 2 - 1, 16, 2, ch_col);
-    draw_rect(fb, SCREEN_W / 2 - 1, SCREEN_H / 2 - 8, 2, 16, ch_col);
-
-    draw_rect(fb, 16, 16, 12 + lvl->id * 16, 14, 0xFF00D4FF);
-    int alt_h = (int)(pz * 28.0f) + 6;
-    if (alt_h < 6) alt_h = 6;
-    if (alt_h > 80) alt_h = 80;
-    draw_rect(fb, SCREEN_W - 28, SCREEN_H - 24 - alt_h, 12, alt_h, 0xFFE09F3E);
+    render_hud_minimap(fb, lvl, px, py, angle, pz, zoomed, shoot_flash);
 }
 
 int main(int argc, char *argv[]) {
@@ -422,6 +564,7 @@ int main(int argc, char *argv[]) {
     int buf_idx = 0;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    generate_textures();
     init_levels();
 
     int current_level = 0;
@@ -558,7 +701,7 @@ int main(int argc, char *argv[]) {
 
         uint32_t *active_fb = fb[buf_idx];
         if (active_fb) {
-            render_raycast(active_fb, &cur, px, py, pz, angle, pitch, jump_z + crouch_offset, fov_rad, zooming, shoot_timer > 0);
+            render_scene(active_fb, &cur, px, py, pz, angle, pitch, jump_z + crouch_offset, fov_rad, zooming, shoot_timer > 0);
 
             SceDisplayFrameBuf framebuf;
             framebuf.size = sizeof(SceDisplayFrameBuf);
