@@ -32,6 +32,7 @@ target_link_libraries(${PROJECT_NAME}
   ${SHACC_LIBS}
   mathneon
   taihen_stub
+  SceDmac_stub
   SceDisplay_stub
   SceCtrl_stub
   SceGxm_stub
