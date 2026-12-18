@@ -14,7 +14,7 @@ jobs:
       - name: Install VitaSDK & vitaGL
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config wget git
+          sudo apt-get install -y cmake ninja-build pkg-config wget git libelf-dev
           wget -q https://github.com/vitasdk/vdpm/raw/master/bootstrap-vitasdk.sh
           chmod +x bootstrap-vitasdk.sh
           ./bootstrap-vitasdk.sh
@@ -27,10 +27,11 @@ jobs:
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          ls -la /usr/local/vitasdk/arm-vita-eabi/lib/*shark* /usr/local/vitasdk/arm-vita-eabi/lib/*Shacc* 2>/dev/null || true
+          arm-vita-eabi-ld --version | head -n 1
+          vita-elf-create --version 2>&1 || true
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
-          make -j$(nproc)
+          make -j$(nproc) || { arm-vita-eabi-readelf -l agent_vita || true; exit 1; }
           cp agent_vita.vpk ../
 
       - name: Upload VPK artifact
