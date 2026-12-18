@@ -1,4 +1,5 @@
 #include <psp2/ctrl.h>
+#include <psp2/gxm.h>
 #include <psp2/kernel/processmgr.h>
 #include <vitaGL.h>
 #include <stdio.h>
@@ -90,14 +91,11 @@ static void perspective_gl(float fov_deg, float aspect, float znear, float zfar)
 
 static void draw_box_3d(float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
     glBegin(GL_QUADS);
-    /* Top */
     glColor3f(r * 1.15f, g * 1.15f, b * 1.15f);
     glVertex3f(x0, z1, y0); glVertex3f(x1, z1, y0); glVertex3f(x1, z1, y1); glVertex3f(x0, z1, y1);
-    /* Front / Back */
     glColor3f(r, g, b);
     glVertex3f(x0, z0, y1); glVertex3f(x1, z0, y1); glVertex3f(x1, z1, y1); glVertex3f(x0, z1, y1);
     glVertex3f(x1, z0, y0); glVertex3f(x0, z0, y0); glVertex3f(x0, z1, y0); glVertex3f(x1, z1, y0);
-    /* Left / Right (shaded) */
     glColor3f(r * 0.72f, g * 0.72f, b * 0.72f);
     glVertex3f(x0, z0, y0); glVertex3f(x0, z0, y1); glVertex3f(x0, z1, y1); glVertex3f(x0, z1, y0);
     glVertex3f(x1, z0, y1); glVertex3f(x1, z0, y0); glVertex3f(x1, z1, y0); glVertex3f(x1, z1, y1);
@@ -169,7 +167,7 @@ static void fire_hitscan(Level *lvl, float px, float py, float angle, int weapon
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
-    vglInitExtended(0, SCREEN_W, SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLING_NONE);
+    vglInitExtended(0, SCREEN_W, SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -192,7 +190,6 @@ int main(int argc, char *argv[]) {
         uint32_t pressed = pad.buttons & ~prev_btn;
         prev_btn = pad.buttons;
 
-        /* D-pad skifter bane under test */
         if (pressed & SCE_CTRL_RIGHT) {
             LEVELS[cur_lvl] = lvl;
             cur_lvl = (cur_lvl + 1) % NUM_LEVELS;
@@ -206,13 +203,11 @@ int main(int argc, char *argv[]) {
             px = lvl.spawn_x; py = lvl.spawn_y; yaw = lvl.spawn_angle; pitch = 0.0f; hp = 100;
         }
 
-        /* Square: PP7 / KF7 */
         if (pressed & SCE_CTRL_SQUARE) {
             weapon = (weapon == 1) ? 2 : 1;
             ammo = (weapon == 1) ? 12 : 30;
         }
 
-        /* Hop & duk */
         if ((pressed & SCE_CTRL_CROSS) && jump_y == 0.0f) { crouching = 0; jump_vel = 0.14f; }
         if (pressed & SCE_CTRL_CIRCLE) crouching = !crouching;
         if (jump_y > 0.0f || jump_vel > 0.0f) {
@@ -222,7 +217,6 @@ int main(int argc, char *argv[]) {
         float target_crouch = crouching ? -0.35f : 0.0f;
         crouch_y += (target_crouch - crouch_y) * 0.25f;
 
-        /* L = zoom, R = skyd */
         int zooming = (pad.buttons & SCE_CTRL_LTRIGGER) ? 1 : 0;
         float fov = zooming ? 26.0f : 65.0f;
 
@@ -237,7 +231,6 @@ int main(int argc, char *argv[]) {
         if (shoot_timer > 0) shoot_timer--;
         if (hit_marker > 0) hit_marker--;
 
-        /* Trekant: åbn dør (2) eller gå til næste bane ved udgang (3) */
         if (pressed & SCE_CTRL_TRIANGLE) {
             int tx = (int)(px + cosf(yaw) * 1.15f);
             int ty = (int)(py + sinf(yaw) * 1.15f);
@@ -252,7 +245,6 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        /* Analoge pinde */
         float lx = (pad.lx - 128) / 128.0f;
         float ly = (pad.ly - 128) / 128.0f;
         float rx = (pad.rx - 128) / 128.0f;
@@ -275,7 +267,6 @@ int main(int argc, char *argv[]) {
         if (!is_solid(&lvl, px + dx, py)) px += dx;
         if (!is_solid(&lvl, px, py + dy)) py += dy;
 
-        /* Fjende-AI */
         for (int i = 0; i < lvl.enemy_count; i++) {
             Enemy *e = &lvl.enemies[i];
             if (!e->alive) continue;
@@ -287,7 +278,6 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        /* 3D-pass */
         glClearColor(lvl.sky_r, lvl.sky_g, lvl.sky_b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -315,7 +305,6 @@ int main(int argc, char *argv[]) {
         glMultMatrixf(m);
         glTranslatef(-px, -eye_y, -py);
 
-        /* Gulv */
         glBegin(GL_QUADS);
         glColor3f(lvl.wall_r * 0.45f, lvl.wall_g * 0.45f, lvl.wall_b * 0.45f);
         glVertex3f(0.0f, 0.0f, 0.0f);
@@ -324,7 +313,6 @@ int main(int argc, char *argv[]) {
         glVertex3f(0.0f, 0.0f, MAP_H);
         glEnd();
 
-        /* Geometri: vægge, døre (2), udgang (3), bro (5) */
         for (int y = 0; y < MAP_H; y++) {
             for (int x = 0; x < MAP_W; x++) {
                 int t = lvl.grid[y][x];
@@ -339,7 +327,6 @@ int main(int argc, char *argv[]) {
             draw_enemy_3d(&lvl.enemies[i], px, py);
         }
 
-        /* 2D HUD-pass */
         glDisable(GL_DEPTH_TEST);
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
@@ -347,7 +334,6 @@ int main(int argc, char *argv[]) {
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
 
-        /* Minimap */
         int sc = 5, ox = 14, oy = 14;
         draw_rect_2d(ox - 2, oy - 2, MAP_W * sc + 4, MAP_H * sc + 4, 0.05f, 0.07f, 0.10f, 0.8f);
         for (int y = 0; y < MAP_H; y++) {
@@ -361,7 +347,6 @@ int main(int argc, char *argv[]) {
         }
         draw_rect_2d(ox + px * sc - 2, oy + py * sc - 2, 5, 5, 0.25f, 0.95f, 0.60f, 1.0f);
 
-        /* Våben eller kikkert */
         if (!zooming) {
             float gx = SCREEN_W * 0.5f + 120.0f;
             float gy = SCREEN_H - 170.0f + (shoot_timer ? -18.0f : 0.0f);
@@ -378,7 +363,6 @@ int main(int argc, char *argv[]) {
             draw_rect_2d(cx - 1, cy - 150, 2, 300, 0.25f, 0.95f, 0.60f, 0.9f);
         }
 
-        /* Sigtekorn */
         float cx = SCREEN_W * 0.5f, cy = (SCREEN_H - 44) * 0.5f;
         float cr = hit_marker ? 1.0f : 0.25f, cg = hit_marker ? 0.25f : 0.95f, cb = hit_marker ? 0.25f : 0.60f;
         draw_rect_2d(cx - 10, cy - 1, 8, 2, cr, cg, cb, 1.0f);
@@ -386,7 +370,6 @@ int main(int argc, char *argv[]) {
         draw_rect_2d(cx - 1, cy - 10, 2, 8, cr, cg, cb, 1.0f);
         draw_rect_2d(cx - 1, cy + 3, 2, 8, cr, cg, cb, 1.0f);
 
-        /* Bund-HUD */
         float bar_y = SCREEN_H - 44.0f;
         draw_rect_2d(0, bar_y, SCREEN_W, 44, 0.04f, 0.06f, 0.08f, 0.95f);
         draw_rect_2d(18, bar_y + 12, 180, 20, 0.14f, 0.17f, 0.20f, 1.0f);
