@@ -41,6 +41,7 @@ target_link_libraries(${PROJECT_NAME}
   SceKernelThreadMgr_stub
   SceSysmem_stub
   SceAppMgr_stub
+  stdc++
   m
   -Wl,--end-group
 )
