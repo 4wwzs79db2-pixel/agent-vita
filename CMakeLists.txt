@@ -21,8 +21,15 @@ add_executable(${PROJECT_NAME}
   main.c
 )
 
+set(VITA_LIB_DIR "${VITASDK}/arm-vita-eabi/lib")
+file(GLOB SHARK_LIBS "${VITA_LIB_DIR}/lib*shark*.a")
+file(GLOB SHACC_LIBS "${VITA_LIB_DIR}/lib*Shacc*.a" "${VITA_LIB_DIR}/lib*shacc*.a")
+
 target_link_libraries(${PROJECT_NAME}
+  -Wl,--start-group
   vitaGL
+  ${SHARK_LIBS}
+  ${SHACC_LIBS}
   mathneon
   taihen_stub
   SceDisplay_stub
@@ -34,6 +41,7 @@ target_link_libraries(${PROJECT_NAME}
   SceSysmem_stub
   SceAppMgr_stub
   m
+  -Wl,--end-group
 )
 
 vita_create_self(${PROJECT_NAME}.self ${PROJECT_NAME} UNSAFE)
