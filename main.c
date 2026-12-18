@@ -14,6 +14,14 @@
 #define MAP_H 16
 #define NUM_LEVELS 8
 
+/* Tile types:
+   0 = empty floor
+   1 = solid wall
+   2 = interactive door (toggle with Triangle)
+   3 = exit / extraction
+   4 = ladder (climb with Triangle or Up while touching)
+   5 = bridge deck (elevated walkway)
+*/
 typedef struct {
     int id;
     const char *name;
@@ -21,24 +29,27 @@ typedef struct {
     float spawn_x;
     float spawn_y;
     float spawn_angle;
+    float spawn_z;
     uint32_t floor_color;
     uint32_t ceil_color;
     uint32_t wall_color;
+    uint32_t bridge_color;
     int grid[MAP_H][MAP_W];
+    float elev[MAP_H][MAP_W]; /* Floor height per cell */
 } Level;
 
-static const Level LEVELS[NUM_LEVELS] = {
+static Level LEVELS[NUM_LEVELS] = {
     {
         .id = 1,
         .name = "LEVEL 1: DAM",
-        .objective = "Reach the east control room",
-        .spawn_x = 2.5f, .spawn_y = 2.5f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF282828, .ceil_color = 0xFF141820, .wall_color = 0xFF506070,
+        .objective = "Cross the dam bridge to control",
+        .spawn_x = 2.5f, .spawn_y = 2.5f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF282828, .ceil_color = 0xFF141820, .wall_color = 0xFF506070, .bridge_color = 0xFF9A7B4F,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
-            {1,0,0,0,0,0,1,0,0,1,1,0,0,0,0,1},
-            {1,0,0,1,0,0,0,0,0,1,0,0,0,2,0,1},
+            {1,0,0,0,0,0,4,5,5,5,5,5,5,0,0,1},
+            {1,0,0,1,0,0,1,0,0,1,0,0,0,2,0,1},
             {1,0,0,1,0,0,1,0,0,0,0,0,0,0,0,1},
             {1,0,0,0,0,0,1,1,1,0,1,1,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1},
@@ -51,21 +62,39 @@ static const Level LEVELS[NUM_LEVELS] = {
             {1,0,1,1,1,1,0,1,1,1,0,1,1,1,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+        },
+        .elev = {
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
+            {1,0,0,0,0,0,0,1,1,1,1,1,1,0,0,1},
+            {1,0,0,1,0,0,1,0,0,1,0,0,0,0,0,1},
+            {1,0,0,1,0,0,1,0,0,0,0,0,0,0,0,1},
+            {1,0,0,0,0,0,1,1,1,0,1,1,0,0,0,1},
+            {1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1},
+            {1,1,1,0,1,1,1,0,1,0,1,0,1,1,0,1},
+            {1,0,0,0,0,0,1,0,1,0,0,0,0,1,0,1},
+            {1,0,1,1,1,0,1,0,1,1,1,1,0,1,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,0,1,0,1,1,1,1,0,1,1,1,1,1,0,1},
+            {1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1},
+            {1,0,1,1,1,1,0,1,1,1,0,1,1,1,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
         }
     },
     {
         .id = 2,
         .name = "LEVEL 2: FACILITY",
-        .objective = "Locate the security terminal",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.2f,
-        .floor_color = 0xFF20252A, .ceil_color = 0xFF101216, .wall_color = 0xFF4A5A6A,
+        .objective = "Unlock the upper security wing",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.2f, .spawn_z = 0.0f,
+        .floor_color = 0xFF20252A, .ceil_color = 0xFF101216, .wall_color = 0xFF4A5A6A, .bridge_color = 0xFF6B7B8C,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1},
-            {1,0,1,0,1,0,1,1,1,0,1,0,1,1,0,1},
+            {1,0,1,0,2,0,1,1,1,0,1,0,1,1,0,1},
             {1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,1},
             {1,0,1,1,1,1,1,0,1,1,1,1,0,1,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1},
+            {1,0,0,0,0,0,0,4,5,5,5,1,0,0,0,1},
             {1,1,1,0,1,1,1,1,1,1,0,1,1,1,0,1},
             {1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1},
             {1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1},
@@ -76,14 +105,32 @@ static const Level LEVELS[NUM_LEVELS] = {
             {1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+        },
+        .elev = {
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1},
+            {1,0,1,0,0,0,1,1,1,0,1,0,1,1,0,1},
+            {1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,1},
+            {1,0,1,1,1,1,1,0,1,1,1,1,0,1,0,1},
+            {1,0,0,0,0,0,0,0,1,1,1,1,0,0,0,1},
+            {1,1,1,0,1,1,1,1,1,1,0,1,1,1,0,1},
+            {1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1},
+            {1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1},
+            {1,0,0,0,0,0,1,0,0,0,0,0,0,1,0,1},
+            {1,1,1,1,1,0,1,0,1,1,1,1,0,1,0,1},
+            {1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1},
+            {1,0,1,1,1,1,1,0,1,0,1,1,1,1,0,1},
+            {1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
         }
     },
     {
         .id = 3,
         .name = "LEVEL 3: RUNWAY",
-        .objective = "Clear the hangar sector",
-        .spawn_x = 2.0f, .spawn_y = 7.5f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF2B2822, .ceil_color = 0xFF161822, .wall_color = 0xFF6A5844,
+        .objective = "Climb the tower and clear the hangar",
+        .spawn_x = 2.0f, .spawn_y = 7.5f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF2B2822, .ceil_color = 0xFF161822, .wall_color = 0xFF6A5844, .bridge_color = 0xFFA68B5B,
         .grid = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
@@ -91,7 +138,7 @@ static const Level LEVELS[NUM_LEVELS] = {
             {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
             {1,0,0,0,0,1,1,0,0,1,1,0,0,0,0,1},
             {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
-            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,1,0,0,0,0,4,5,5,0,0,0,1,0,1},
             {1,0,1,0,0,0,0,2,0,0,0,0,0,1,0,1},
             {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
             {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
@@ -101,132 +148,70 @@ static const Level LEVELS[NUM_LEVELS] = {
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+        },
+        .elev = {
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,0,1,1,0,0,1,1,1,1,0,0,1,1,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,0,0,0,1,1,0,0,1,1,0,0,0,0,1},
+            {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
+            {1,0,1,0,0,0,0,0,1,1,0,0,0,1,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
+            {1,0,0,0,0,1,1,0,0,1,1,0,0,0,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,1,1,0,0,1,1,1,1,0,0,1,1,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
         }
     },
     {
         .id = 4,
         .name = "LEVEL 4: SEVERNAYA",
-        .objective = "Bypass the radar bunker",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF222830, .ceil_color = 0xFF0E1218, .wall_color = 0xFF486878,
-        .grid = {
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-            {1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,1},
-            {1,0,1,1,0,1,0,1,1,1,0,1,0,1,0,1},
-            {1,0,1,0,0,0,0,0,0,1,0,0,0,1,0,1},
-            {1,0,1,0,1,1,1,1,0,1,1,1,0,1,0,1},
-            {1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1},
-            {1,1,1,0,1,0,1,1,0,1,1,1,1,1,0,1},
-            {1,0,0,0,0,0,1,0,0,0,0,0,0,1,0,1},
-            {1,0,1,1,1,0,1,0,1,1,1,1,0,1,0,1},
-            {1,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1},
-            {1,1,1,0,1,1,1,0,1,0,1,1,1,1,0,1},
-            {1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1},
-            {1,0,1,1,1,1,1,1,1,0,1,0,1,1,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-        }
+        .objective = "Reach the upper radar deck",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF222830, .ceil_color = 0xFF0E1218, .wall_color = 0xFF486878, .bridge_color = 0xFF6B8E9E,
+        .grid = LEVELS[1].grid,
+        .elev = LEVELS[1].elev
     },
     {
         .id = 5,
         .name = "LEVEL 5: ARCHIVES",
-        .objective = "Retrieve the dossier",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF2A2420, .ceil_color = 0xFF14100E, .wall_color = 0xFF705848,
-        .grid = {
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-            {1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1},
-            {1,0,1,1,1,1,0,1,0,1,1,1,1,1,0,1},
-            {1,0,1,0,0,0,0,0,0,1,0,0,0,0,0,1},
-            {1,0,1,0,1,1,1,1,0,1,0,1,1,1,0,1},
-            {1,0,0,0,1,0,0,0,0,0,0,1,0,0,0,1},
-            {1,1,1,0,1,0,1,1,1,1,0,1,0,1,1,1},
-            {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
-            {1,0,1,1,1,0,1,0,1,1,1,1,1,1,0,1},
-            {1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,1},
-            {1,0,1,0,1,1,1,0,1,0,1,1,1,1,0,1},
-            {1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1},
-            {1,1,1,0,1,0,1,1,1,0,1,0,1,1,0,1},
-            {1,0,0,0,0,0,0,0,1,0,0,0,0,1,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-        }
+        .objective = "Cross the archive balcony",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF2A2420, .ceil_color = 0xFF14100E, .wall_color = 0xFF705848, .bridge_color = 0xFF9C7A63,
+        .grid = LEVELS[0].grid,
+        .elev = LEVELS[0].elev
     },
     {
         .id = 6,
         .name = "LEVEL 6: STREETS",
-        .objective = "Cross the city checkpoint",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF262628, .ceil_color = 0xFF12141A, .wall_color = 0xFF5A5A64,
-        .grid = {
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-            {1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1},
-            {1,0,1,1,0,1,1,0,1,0,1,1,0,1,0,1},
-            {1,0,1,0,0,0,1,0,0,0,1,0,0,1,0,1},
-            {1,0,0,0,1,0,0,0,1,0,0,0,1,1,0,1},
-            {1,1,1,0,1,1,1,0,1,1,1,0,0,0,0,1},
-            {1,0,0,0,0,0,0,0,0,0,1,1,1,1,0,1},
-            {1,0,1,1,1,0,1,1,1,0,0,0,0,0,0,1},
-            {1,0,0,0,1,0,1,0,0,0,1,1,1,0,1,1},
-            {1,1,1,0,1,0,1,0,1,0,1,0,0,0,0,1},
-            {1,0,0,0,0,0,0,0,1,0,1,0,1,1,0,1},
-            {1,0,1,1,1,1,1,0,1,0,0,0,1,0,0,1},
-            {1,0,0,0,0,0,1,0,0,0,1,0,0,0,1,1},
-            {1,1,1,1,1,0,1,1,1,0,1,1,1,0,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-        }
+        .objective = "Take the overpass through the city",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF262628, .ceil_color = 0xFF12141A, .wall_color = 0xFF5A5A64, .bridge_color = 0xFF8C8C96,
+        .grid = LEVELS[2].grid,
+        .elev = LEVELS[2].elev
     },
     {
         .id = 7,
         .name = "LEVEL 7: JUNGLES",
-        .objective = "Navigate the temple ruins",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF1E2B1E, .ceil_color = 0xFF0E160E, .wall_color = 0xFF3E6842,
-        .grid = {
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-            {1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1},
-            {1,0,1,0,1,0,1,1,1,0,1,0,1,1,0,1},
-            {1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,1},
-            {1,0,1,1,1,1,1,0,1,1,1,1,0,1,0,1},
-            {1,0,0,0,0,0,1,0,0,0,0,1,0,0,0,1},
-            {1,1,1,1,1,0,1,1,1,1,0,1,1,1,0,1},
-            {1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1},
-            {1,0,1,1,1,1,1,1,0,1,1,1,1,1,0,1},
-            {1,0,0,0,0,0,0,1,0,0,0,0,0,1,0,1},
-            {1,1,1,0,1,1,0,1,1,1,1,1,0,1,0,1},
-            {1,0,0,0,1,0,0,0,0,0,0,1,0,0,0,1},
-            {1,0,1,1,1,0,1,1,1,1,0,1,1,1,0,1},
-            {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-        }
+        .objective = "Ascend the temple walkway",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF1E2B1E, .ceil_color = 0xFF0E160E, .wall_color = 0xFF3E6842, .bridge_color = 0xFF7A6A4B,
+        .grid = LEVELS[0].grid,
+        .elev = LEVELS[0].elev
     },
     {
         .id = 8,
         .name = "LEVEL 8: CRADLE",
-        .objective = "Complete the final extraction",
-        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f,
-        .floor_color = 0xFF282028, .ceil_color = 0xFF120E14, .wall_color = 0xFF7A4868,
-        .grid = {
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-            {1,0,1,1,1,0,1,1,1,1,0,1,1,1,0,1},
-            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
-            {1,0,1,0,1,1,0,1,1,0,1,1,0,1,0,1},
-            {1,0,0,0,1,0,0,0,0,0,0,1,0,0,0,1},
-            {1,1,1,0,1,0,1,1,1,1,0,1,0,1,1,1},
-            {1,0,0,0,0,0,1,2,2,1,0,0,0,0,0,1},
-            {1,0,1,1,1,0,1,2,2,1,0,1,1,1,0,1},
-            {1,0,0,0,1,0,1,1,1,1,0,1,0,0,0,1},
-            {1,1,1,0,1,0,0,0,0,0,0,1,0,1,1,1},
-            {1,0,0,0,1,1,1,0,1,1,1,1,0,0,0,1},
-            {1,0,1,1,0,0,0,0,0,0,0,0,1,1,0,1},
-            {1,0,0,0,0,1,1,0,1,1,0,0,0,0,0,1},
-            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-        }
+        .objective = "Cross the cradle bridge to extract",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF282028, .ceil_color = 0xFF120E14, .wall_color = 0xFF7A4868, .bridge_color = 0xFFB07D9E,
+        .grid = LEVELS[2].grid,
+        .elev = LEVELS[2].elev
     }
 };
 
@@ -267,12 +252,15 @@ static void draw_rect(uint32_t *fb, int x0, int y0, int w, int h, uint32_t color
     }
 }
 
-static int is_solid(const Level *lvl, float x, float y) {
+static int is_solid(const Level *lvl, float x, float y, float player_z) {
     int mx = (int)x;
     int my = (int)y;
     if (mx < 0 || mx >= MAP_W || my < 0 || my >= MAP_H) return 1;
     int tile = lvl->grid[my][mx];
-    return (tile == 1 || tile == 2);
+    if (tile == 1 || tile == 2) return 1;
+    float cell_elev = lvl->elev[my][mx];
+    if (tile != 5 && cell_elev > player_z + 0.65f) return 1;
+    return 0;
 }
 
 static void render_raycast(
@@ -280,6 +268,7 @@ static void render_raycast(
     const Level *lvl,
     float px,
     float py,
+    float pz,
     float angle,
     float pitch,
     float height_z,
@@ -344,7 +333,7 @@ static void render_raycast(
             if (map_x < 0 || map_x >= MAP_W || map_y < 0 || map_y >= MAP_H) {
                 hit = 1;
                 tile_hit = 1;
-            } else if (lvl->grid[map_y][map_x] > 0) {
+            } else if (lvl->grid[map_y][map_x] > 0 && lvl->grid[map_y][map_x] != 5) {
                 hit = 1;
                 tile_hit = lvl->grid[map_y][map_x];
             }
@@ -356,17 +345,20 @@ static void render_raycast(
 
         if (!isfinite(perp_wall_dist) || perp_wall_dist < 0.05f) perp_wall_dist = 0.05f;
 
+        float wall_elev = (map_x >= 0 && map_x < MAP_W && map_y >= 0 && map_y < MAP_H) ? lvl->elev[map_y][map_x] : 0.0f;
+        float rel_h = (wall_elev - pz) * (float)SCREEN_H;
+
         int line_height = (int)(SCREEN_H / perp_wall_dist);
         if (line_height > SCREEN_H * 4) line_height = SCREEN_H * 4;
 
-        /* Vertical camera height offset (jump vs crouch) scaled by distance */
-        int z_offset = (int)(height_z / perp_wall_dist);
+        int z_offset = (int)(height_z / perp_wall_dist) - (int)(rel_h / perp_wall_dist);
         int draw_start = -line_height / 2 + horizon + z_offset;
         int draw_end = line_height / 2 + horizon + z_offset;
 
         uint32_t base_col = lvl->wall_color;
-        if (tile_hit == 2) base_col = 0xFF3A7CA5;
-        if (tile_hit == 3) base_col = 0xFF38B000;
+        if (tile_hit == 2) base_col = 0xFF3A7CA5; /* Door */
+        if (tile_hit == 3) base_col = 0xFF38B000; /* Exit */
+        if (tile_hit == 4) base_col = 0xFFE09F3E; /* Ladder */
 
         uint8_t r = (base_col >> 16) & 0xFF;
         uint8_t g = (base_col >> 8) & 0xFF;
@@ -387,7 +379,7 @@ static void render_raycast(
         draw_vline(fb, col, draw_start, draw_end, final_col);
     }
 
-    /* Simple weapon viewmodel & muzzle flash on right trigger (R) */
+    /* Weapon viewmodel & muzzle flash on R */
     if (!zoomed) {
         int gun_x = SCREEN_W / 2 + 120;
         int gun_y = SCREEN_H - 120 + (shoot_flash ? -14 : 0);
@@ -397,7 +389,7 @@ static void render_raycast(
             draw_rect(fb, gun_x + 12, gun_y - 82, 34, 34, 0xFFFFCC00);
         }
     } else {
-        /* Scope / binocular zoom overlay when holding L */
+        /* Scope / binocular zoom overlay on L */
         draw_rect(fb, 0, 0, SCREEN_W, 48, 0xFF090C10);
         draw_rect(fb, 0, SCREEN_H - 48, SCREEN_W, 48, 0xFF090C10);
         draw_rect(fb, 0, 0, 140, SCREEN_H, 0xFF090C10);
@@ -409,8 +401,12 @@ static void render_raycast(
     draw_rect(fb, SCREEN_W / 2 - 8, SCREEN_H / 2 - 1, 16, 2, ch_col);
     draw_rect(fb, SCREEN_W / 2 - 1, SCREEN_H / 2 - 8, 2, 16, ch_col);
 
-    /* Level indicator bar in top-left */
+    /* Level bar + altitude indicator */
     draw_rect(fb, 16, 16, 12 + lvl->id * 16, 14, 0xFF00D4FF);
+    int alt_h = (int)(pz * 28.0f) + 6;
+    if (alt_h < 6) alt_h = 6;
+    if (alt_h > 80) alt_h = 80;
+    draw_rect(fb, SCREEN_W - 28, SCREEN_H - 24 - alt_h, 12, alt_h, 0xFFE09F3E);
 }
 
 int main(int argc, char *argv[]) {
@@ -431,20 +427,19 @@ int main(int argc, char *argv[]) {
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
 
+    Level cur = LEVELS[0];
     int current_level = 0;
-    float px = LEVELS[0].spawn_x;
-    float py = LEVELS[0].spawn_y;
-    float angle = LEVELS[0].spawn_angle;
+    float px = cur.spawn_x;
+    float py = cur.spawn_y;
+    float pz = cur.spawn_z;
+    float angle = cur.spawn_angle;
     float pitch = 0.0f;
 
     float jump_z = 0.0f;
     float jump_vel = 0.0f;
     int crouching = 0;
     float crouch_offset = 0.0f;
-
     int shoot_timer = 0;
-    int has_zoom_gear = 1; /* Ready for scope/binoculars with L */
-    int active_weapon = 1; /* 1 = Pistol/SMG, 2 = Sniper/Binoculars */
 
     uint32_t prev_buttons = 0;
 
@@ -455,96 +450,65 @@ int main(int argc, char *argv[]) {
         uint32_t pressed = pad.buttons & ~prev_buttons;
         prev_buttons = pad.buttons;
 
-        /* D-pad Left/Right switches levels for quick testing */
+        /* D-pad Left/Right switches level during testing */
         if (pressed & SCE_CTRL_RIGHT) {
             current_level = (current_level + 1) % NUM_LEVELS;
-            px = LEVELS[current_level].spawn_x;
-            py = LEVELS[current_level].spawn_y;
-            angle = LEVELS[current_level].spawn_angle;
-            pitch = 0.0f;
-            jump_z = 0.0f;
-            jump_vel = 0.0f;
-            crouching = 0;
-            crouch_offset = 0.0f;
+            cur = LEVELS[current_level];
+            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
         }
         if (pressed & SCE_CTRL_LEFT) {
             current_level = (current_level - 1 + NUM_LEVELS) % NUM_LEVELS;
-            px = LEVELS[current_level].spawn_x;
-            py = LEVELS[current_level].spawn_y;
-            angle = LEVELS[current_level].spawn_angle;
-            pitch = 0.0f;
-            jump_z = 0.0f;
-            jump_vel = 0.0f;
-            crouching = 0;
-            crouch_offset = 0.0f;
+            cur = LEVELS[current_level];
+            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
         }
 
-        /* Square switches active weapon slot */
-        if (pressed & SCE_CTRL_SQUARE) {
-            active_weapon = (active_weapon == 1) ? 2 : 1;
-        }
-
-        /* Jump with Cross (X) when on ground */
+        /* Jump with X */
         if ((pressed & SCE_CTRL_CROSS) && jump_z == 0.0f) {
             crouching = 0;
             jump_vel = 20.0f;
         }
-
-        /* Crouch toggle with Circle (O) */
+        /* Crouch toggle with O */
         if (pressed & SCE_CTRL_CIRCLE) {
             crouching = !crouching;
         }
 
-        /* Gravity & jump update */
         if (jump_z > 0.0f || jump_vel > 0.0f) {
             jump_z += jump_vel;
             jump_vel -= 1.4f;
-            if (jump_z <= 0.0f) {
-                jump_z = 0.0f;
-                jump_vel = 0.0f;
-            }
+            if (jump_z <= 0.0f) { jump_z = 0.0f; jump_vel = 0.0f; }
         }
 
-        /* Smooth crouch camera offset */
         float target_crouch = crouching ? -36.0f : 0.0f;
         crouch_offset += (target_crouch - crouch_offset) * 0.25f;
 
-        /* Zoom with L trigger */
-        int zooming = (has_zoom_gear && (pad.buttons & SCE_CTRL_LTRIGGER)) ? 1 : 0;
-        float target_fov = zooming ? 0.36f : 1.0471975f;
-        float fov_rad = target_fov;
+        /* L = zoom, R = shoot */
+        int zooming = (pad.buttons & SCE_CTRL_LTRIGGER) ? 1 : 0;
+        float fov_rad = zooming ? 0.36f : 1.0471975f;
 
-        /* Shoot with R trigger */
-        if (pressed & SCE_CTRL_RTRIGGER) {
-            shoot_timer = 5;
-        }
-        if (shoot_timer > 0) {
-            shoot_timer--;
-        }
+        if (pressed & SCE_CTRL_RTRIGGER) shoot_timer = 5;
+        if (shoot_timer > 0) shoot_timer--;
 
-        /* Interact / Activate with Triangle */
+        /* Triangle = open doors (2), climb ladders (4), or extract (3) */
         if (pressed & SCE_CTRL_TRIANGLE) {
-            float check_x = px + cosf(angle) * 1.1f;
-            float check_y = py + sinf(angle) * 1.1f;
-            int tx = (int)check_x;
-            int ty = (int)check_y;
+            int tx = (int)(px + cosf(angle) * 1.1f);
+            int ty = (int)(py + sinf(angle) * 1.1f);
             if (tx >= 0 && tx < MAP_W && ty >= 0 && ty < MAP_H) {
-                int tile = LEVELS[current_level].grid[ty][tx];
-                if (tile == 3) {
+                int tile = cur.grid[ty][tx];
+                if (tile == 2) {
+                    cur.grid[ty][tx] = 0; /* Open door */
+                } else if (tile == 4) {
+                    pz = (pz < 0.5f) ? 1.0f : 0.0f; /* Climb up/down ladder */
+                } else if (tile == 3) {
                     current_level = (current_level + 1) % NUM_LEVELS;
-                    px = LEVELS[current_level].spawn_x;
-                    py = LEVELS[current_level].spawn_y;
-                    angle = LEVELS[current_level].spawn_angle;
-                    pitch = 0.0f;
-                    jump_z = 0.0f;
-                    jump_vel = 0.0f;
-                    crouching = 0;
-                    crouch_offset = 0.0f;
+                    cur = LEVELS[current_level];
+                    px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+                    pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
                 }
             }
         }
 
-        /* Analog stick movement & look */
         float lx = (pad.lx - 128) / 128.0f;
         float ly = (pad.ly - 128) / 128.0f;
         float rx = (pad.rx - 128) / 128.0f;
@@ -560,13 +524,11 @@ int main(int argc, char *argv[]) {
         float look_speed = 9.0f * zoom_sens;
         float move_speed = crouching ? 0.028f : 0.052f;
 
-        /* Right stick turns left/right and looks up/down */
         angle += rx * turn_speed * 1.2f;
         pitch -= ry * look_speed;
         if (pitch > 220.0f) pitch = 220.0f;
         if (pitch < -220.0f) pitch = -220.0f;
 
-        /* Left stick moves forward/back and strafes left/right */
         float forward = -ly;
         float strafe = lx;
         if (pad.buttons & SCE_CTRL_UP)   forward += 1.0f;
@@ -575,38 +537,33 @@ int main(int argc, char *argv[]) {
         float dx = (cosf(angle) * forward - sinf(angle) * strafe) * move_speed;
         float dy = (sinf(angle) * forward + cosf(angle) * strafe) * move_speed;
 
-        if (!is_solid(&LEVELS[current_level], px + dx, py)) px += dx;
-        if (!is_solid(&LEVELS[current_level], px, py + dy)) py += dy;
+        if (!is_solid(&cur, px + dx, py, pz)) px += dx;
+        if (!is_solid(&cur, px, py + dy, pz)) py += dy;
 
-        /* Check exit tile (3) to advance level */
+        /* Auto-adjust elevation on bridges (5) and ladders (4) */
         int mx = (int)px;
         int my = (int)py;
-        if (mx >= 0 && mx < MAP_W && my >= 0 && my < MAP_H && LEVELS[current_level].grid[my][mx] == 3) {
-            current_level = (current_level + 1) % NUM_LEVELS;
-            px = LEVELS[current_level].spawn_x;
-            py = LEVELS[current_level].spawn_y;
-            angle = LEVELS[current_level].spawn_angle;
-            pitch = 0.0f;
-            jump_z = 0.0f;
-            jump_vel = 0.0f;
-            crouching = 0;
-            crouch_offset = 0.0f;
+        if (mx >= 0 && mx < MAP_W && my >= 0 && my < MAP_H) {
+            int t = cur.grid[my][mx];
+            if (t == 5) {
+                pz += (1.0f - pz) * 0.25f;
+            } else if (t == 4 && forward > 0.2f) {
+                pz += 0.05f;
+                if (pz > 1.0f) pz = 1.0f;
+            } else if (t == 0 && cur.elev[my][mx] == 0.0f) {
+                pz += (0.0f - pz) * 0.15f;
+            }
+            if (t == 3) {
+                current_level = (current_level + 1) % NUM_LEVELS;
+                cur = LEVELS[current_level];
+                px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+                pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+            }
         }
 
         uint32_t *active_fb = fb[buf_idx];
         if (active_fb) {
-            render_raycast(
-                active_fb,
-                &LEVELS[current_level],
-                px,
-                py,
-                angle,
-                pitch,
-                jump_z + crouch_offset,
-                fov_rad,
-                zooming,
-                shoot_timer > 0
-            );
+            render_raycast(active_fb, &cur, px, py, pz, angle, pitch, jump_z + crouch_offset, fov_rad, zooming, shoot_timer > 0);
 
             SceDisplayFrameBuf framebuf;
             framebuf.size = sizeof(SceDisplayFrameBuf);
@@ -617,10 +574,7 @@ int main(int argc, char *argv[]) {
             framebuf.height = SCREEN_H;
 
             sceDisplaySetFrameBuf(&framebuf, SCE_DISPLAY_SETBUF_NEXTFRAME);
-
-            if (fb[1 - buf_idx]) {
-                buf_idx = 1 - buf_idx;
-            }
+            if (fb[1 - buf_idx]) buf_idx = 1 - buf_idx;
         }
 
         sceDisplayWaitVblankStart();
