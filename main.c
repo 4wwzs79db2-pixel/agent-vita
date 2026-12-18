@@ -16,11 +16,11 @@
 #define NUM_LEVELS 8
 
 /* Tile types:
-   0 = empty floor
+   0 = floor
    1 = solid wall
-   2 = interactive door (toggle with Triangle)
+   2 = door (toggle with Triangle)
    3 = exit / extraction
-   4 = ladder (climb with Triangle or Up while touching)
+   4 = ladder (climb with Triangle or Up)
    5 = bridge deck (elevated walkway)
 */
 typedef struct {
@@ -418,4 +418,163 @@ int main(int argc, char *argv[]) {
     if (mem0 >= 0) sceKernelGetMemBlockBase(mem0, &ptr0);
     if (mem1 >= 0) sceKernelGetMemBlockBase(mem1, &ptr1);
 
-    uint32_t *fb[2] =
+    uint32_t *fb[2] = { (uint32_t *)ptr0, (uint32_t *)ptr1 };
+    int buf_idx = 0;
+
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    init_levels();
+
+    int current_level = 0;
+    Level cur = LEVELS[current_level];
+    float px = cur.spawn_x;
+    float py = cur.spawn_y;
+    float pz = cur.spawn_z;
+    float angle = cur.spawn_angle;
+    float pitch = 0.0f;
+
+    float jump_z = 0.0f;
+    float jump_vel = 0.0f;
+    int crouching = 0;
+    float crouch_offset = 0.0f;
+    int shoot_timer = 0;
+
+    uint32_t prev_buttons = 0;
+
+    while (1) {
+        SceCtrlData pad;
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+
+        uint32_t pressed = pad.buttons & ~prev_buttons;
+        prev_buttons = pad.buttons;
+
+        if (pressed & SCE_CTRL_RIGHT) {
+            LEVELS[current_level] = cur;
+            current_level = (current_level + 1) % NUM_LEVELS;
+            cur = LEVELS[current_level];
+            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+        }
+        if (pressed & SCE_CTRL_LEFT) {
+            LEVELS[current_level] = cur;
+            current_level = (current_level - 1 + NUM_LEVELS) % NUM_LEVELS;
+            cur = LEVELS[current_level];
+            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+        }
+
+        if ((pressed & SCE_CTRL_CROSS) && jump_z == 0.0f) {
+            crouching = 0;
+            jump_vel = 20.0f;
+        }
+        if (pressed & SCE_CTRL_CIRCLE) {
+            crouching = !crouching;
+        }
+
+        if (jump_z > 0.0f || jump_vel > 0.0f) {
+            jump_z += jump_vel;
+            jump_vel -= 1.4f;
+            if (jump_z <= 0.0f) { jump_z = 0.0f; jump_vel = 0.0f; }
+        }
+
+        float target_crouch = crouching ? -36.0f : 0.0f;
+        crouch_offset += (target_crouch - crouch_offset) * 0.25f;
+
+        int zooming = (pad.buttons & SCE_CTRL_LTRIGGER) ? 1 : 0;
+        float fov_rad = zooming ? 0.36f : 1.0471975f;
+
+        if (pressed & SCE_CTRL_RTRIGGER) shoot_timer = 5;
+        if (shoot_timer > 0) shoot_timer--;
+
+        if (pressed & SCE_CTRL_TRIANGLE) {
+            int tx = (int)(px + cosf(angle) * 1.1f);
+            int ty = (int)(py + sinf(angle) * 1.1f);
+            if (tx >= 0 && tx < MAP_W && ty >= 0 && ty < MAP_H) {
+                int tile = cur.grid[ty][tx];
+                if (tile == 2) {
+                    cur.grid[ty][tx] = 0;
+                } else if (tile == 4) {
+                    pz = (pz < 0.5f) ? 1.0f : 0.0f;
+                } else if (tile == 3) {
+                    LEVELS[current_level] = cur;
+                    current_level = (current_level + 1) % NUM_LEVELS;
+                    cur = LEVELS[current_level];
+                    px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+                    pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+                }
+            }
+        }
+
+        float lx = (pad.lx - 128) / 128.0f;
+        float ly = (pad.ly - 128) / 128.0f;
+        float rx = (pad.rx - 128) / 128.0f;
+        float ry = (pad.ry - 128) / 128.0f;
+
+        if (fabsf(lx) < 0.15f) lx = 0.0f;
+        if (fabsf(ly) < 0.15f) ly = 0.0f;
+        if (fabsf(rx) < 0.15f) rx = 0.0f;
+        if (fabsf(ry) < 0.15f) ry = 0.0f;
+
+        float zoom_sens = zooming ? 0.45f : 1.0f;
+        float turn_speed = 0.045f * zoom_sens;
+        float look_speed = 9.0f * zoom_sens;
+        float move_speed = crouching ? 0.028f : 0.052f;
+
+        angle += rx * turn_speed * 1.2f;
+        pitch -= ry * look_speed;
+        if (pitch > 220.0f) pitch = 220.0f;
+        if (pitch < -220.0f) pitch = -220.0f;
+
+        float forward = -ly;
+        float strafe = lx;
+        if (pad.buttons & SCE_CTRL_UP)   forward += 1.0f;
+        if (pad.buttons & SCE_CTRL_DOWN) forward -= 1.0f;
+
+        float dx = (cosf(angle) * forward - sinf(angle) * strafe) * move_speed;
+        float dy = (sinf(angle) * forward + cosf(angle) * strafe) * move_speed;
+
+        if (!is_solid(&cur, px + dx, py, pz)) px += dx;
+        if (!is_solid(&cur, px, py + dy, pz)) py += dy;
+
+        int mx = (int)px;
+        int my = (int)py;
+        if (mx >= 0 && mx < MAP_W && my >= 0 && my < MAP_H) {
+            int t = cur.grid[my][mx];
+            if (t == 5) {
+                pz += (1.0f - pz) * 0.25f;
+            } else if (t == 4 && forward > 0.2f) {
+                pz += 0.05f;
+                if (pz > 1.0f) pz = 1.0f;
+            } else if (t == 0 && cur.elev[my][mx] == 0.0f) {
+                pz += (0.0f - pz) * 0.15f;
+            }
+            if (t == 3) {
+                LEVELS[current_level] = cur;
+                current_level = (current_level + 1) % NUM_LEVELS;
+                cur = LEVELS[current_level];
+                px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+                pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+            }
+        }
+
+        uint32_t *active_fb = fb[buf_idx];
+        if (active_fb) {
+            render_raycast(active_fb, &cur, px, py, pz, angle, pitch, jump_z + crouch_offset, fov_rad, zooming, shoot_timer > 0);
+
+            SceDisplayFrameBuf framebuf;
+            framebuf.size = sizeof(SceDisplayFrameBuf);
+            framebuf.base = active_fb;
+            framebuf.pitch = SCREEN_PITCH;
+            framebuf.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+            framebuf.width = SCREEN_W;
+            framebuf.height = SCREEN_H;
+
+            sceDisplaySetFrameBuf(&framebuf, SCE_DISPLAY_SETBUF_NEXTFRAME);
+            if (fb[1 - buf_idx]) buf_idx = 1 - buf_idx;
+        }
+
+        sceDisplayWaitVblankStart();
+    }
+
+    sceKernelExitProcess(0);
+    return 0;
+}
