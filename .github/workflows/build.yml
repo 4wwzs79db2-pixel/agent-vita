@@ -27,6 +27,7 @@ jobs:
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
+          ls -la /usr/local/vitasdk/arm-vita-eabi/lib/*shark* /usr/local/vitasdk/arm-vita-eabi/lib/*Shacc* 2>/dev/null || true
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
