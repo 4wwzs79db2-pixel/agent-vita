@@ -418,43 +418,4 @@ int main(int argc, char *argv[]) {
     if (mem0 >= 0) sceKernelGetMemBlockBase(mem0, &ptr0);
     if (mem1 >= 0) sceKernelGetMemBlockBase(mem1, &ptr1);
 
-    uint32_t *fb[2] = { (uint32_t *)ptr0, (uint32_t *)ptr1 };
-    int buf_idx = 0;
-
-    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    init_levels();
-
-    int current_level = 0;
-    Level cur = LEVELS[current_level];
-    float px = cur.spawn_x;
-    float py = cur.spawn_y;
-    float pz = cur.spawn_z;
-    float angle = cur.spawn_angle;
-    float pitch = 0.0f;
-
-    float jump_z = 0.0f;
-    float jump_vel = 0.0f;
-    int crouching = 0;
-    float crouch_offset = 0.0f;
-    int shoot_timer = 0;
-
-    uint32_t prev_buttons = 0;
-
-    while (1) {
-        SceCtrlData pad;
-        sceCtrlPeekBufferPositive(0, &pad, 1);
-
-        uint32_t pressed = pad.buttons & ~prev_buttons;
-        prev_buttons = pad.buttons;
-
-        if (pressed & SCE_CTRL_RIGHT) {
-            LEVELS[current_level] = cur;
-            current_level = (current_level + 1) % NUM_LEVELS;
-            cur = LEVELS[current_level];
-            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
-            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
-        }
-        if (pressed & SCE_CTRL_LEFT) {
-            LEVELS[current_level] = cur;
-            current_level = (current_level - 1 + NUM_LEVELS) % NUM_LEVELS;
-            cur
+    uint32_t *fb[2] =
