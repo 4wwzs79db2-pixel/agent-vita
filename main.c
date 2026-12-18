@@ -253,10 +253,14 @@ int main(int argc, char *argv[]) {
         }
 
         /* Analoge pinde */
-        float lx = (pad.lx - 128) / 128.0f, ly = (pad.ly - 128) / 128.0f;
-        float rx = (pad.rx - 128) / 128.0f, ry = (pad.ry - 128) / 128.0f;
-        if (fabsf(lx) < 0.15f) lx = 0.0f; if (fabsf(ly) < 0.15f) ly = 0.0f;
-        if (fabsf(rx) < 0.15f) rx = 0.0f; if (fabsf(ry) < 0.15f) ry = 0.0f;
+        float lx = (pad.lx - 128) / 128.0f;
+        float ly = (pad.ly - 128) / 128.0f;
+        float rx = (pad.rx - 128) / 128.0f;
+        float ry = (pad.ry - 128) / 128.0f;
+        if (fabsf(lx) < 0.15f) lx = 0.0f;
+        if (fabsf(ly) < 0.15f) ly = 0.0f;
+        if (fabsf(rx) < 0.15f) rx = 0.0f;
+        if (fabsf(ry) < 0.15f) ry = 0.0f;
 
         float sens = zooming ? 0.45f : 1.0f;
         yaw += rx * 0.055f * sens;
