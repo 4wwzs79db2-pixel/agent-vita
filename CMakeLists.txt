@@ -16,13 +16,10 @@ set(VITA_TITLEID  "AGVT00001")
 set(VITA_VERSION  "03.00")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wall -Wno-unused-function -Wno-misleading-indentation")
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-z,max-page-size=4096 -Wl,--no-warn-rwx-segments")
 
 add_executable(${PROJECT_NAME}
   main.c
-)
-
-target_link_options(${PROJECT_NAME} PRIVATE
-  -Wl,--nmagic
 )
 
 set(VITA_LIB_DIR "${VITASDK}/arm-vita-eabi/lib")
