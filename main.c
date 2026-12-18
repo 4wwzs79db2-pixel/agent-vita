@@ -36,7 +36,7 @@ typedef struct {
     uint32_t wall_color;
     uint32_t bridge_color;
     int grid[MAP_H][MAP_W];
-    float elev[MAP_H][MAP_W]; /* Floor height per cell */
+    float elev[MAP_H][MAP_W];
 } Level;
 
 static Level LEVELS[NUM_LEVELS] = {
@@ -62,7 +62,7 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1},
             {1,0,1,1,1,1,0,1,1,1,0,1,1,1,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
         },
         .elev = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
@@ -80,7 +80,7 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1},
             {1,0,1,1,1,1,0,1,1,1,0,1,1,1,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
         }
     },
     {
@@ -105,7 +105,7 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,1,1,1,1,1,0,1,0,1,1,1,1,0,1},
             {1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
         },
         .elev = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
@@ -123,7 +123,7 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,1,1,1,1,1,0,1,0,1,1,1,1,0,1},
             {1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
         }
     },
     {
@@ -148,7 +148,7 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,1,1,0,0,1,1,1,1,0,0,1,1,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
             {1,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1},
-            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
         },
         .elev = {
             {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
@@ -158,4 +158,303 @@ static Level LEVELS[NUM_LEVELS] = {
             {1,0,0,0,0,1,1,0,0,1,1,0,0,0,0,1},
             {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
             {1,0,1,0,0,0,0,0,1,1,0,0,0,1,0,1},
-            {1,0,1,0,0,0,0,0,0,0,0,0,0,1
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},
+            {1,0,0,0,0,1,1,0,0,1,1,0,0,0,0,1},
+            {1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1},
+            {1,0,1,1,0,0,1,1,1,1,0,0,1,1,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+            {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
+        }
+    },
+    {
+        .id = 4,
+        .name = "LEVEL 4: SEVERNAYA",
+        .objective = "Reach the upper radar deck",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF222830, .ceil_color = 0xFF0E1218, .wall_color = 0xFF486878, .bridge_color = 0xFF6B8E9E
+    },
+    {
+        .id = 5,
+        .name = "LEVEL 5: ARCHIVES",
+        .objective = "Cross the archive balcony",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF2A2420, .ceil_color = 0xFF14100E, .wall_color = 0xFF705848, .bridge_color = 0xFF9C7A63
+    },
+    {
+        .id = 6,
+        .name = "LEVEL 6: STREETS",
+        .objective = "Take the overpass through the city",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF262628, .ceil_color = 0xFF12141A, .wall_color = 0xFF5A5A64, .bridge_color = 0xFF8C8C96
+    },
+    {
+        .id = 7,
+        .name = "LEVEL 7: JUNGLES",
+        .objective = "Ascend the temple walkway",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF1E2B1E, .ceil_color = 0xFF0E160E, .wall_color = 0xFF3E6842, .bridge_color = 0xFF7A6A4B
+    },
+    {
+        .id = 8,
+        .name = "LEVEL 8: CRADLE",
+        .objective = "Cross the cradle bridge to extract",
+        .spawn_x = 2.0f, .spawn_y = 2.0f, .spawn_angle = 0.0f, .spawn_z = 0.0f,
+        .floor_color = 0xFF282028, .ceil_color = 0xFF120E14, .wall_color = 0xFF7A4868, .bridge_color = 0xFFB07D9E
+    }
+};
+
+static void init_levels(void) {
+    const int copy_from[5] = { 1, 0, 2, 0, 2 };
+    for (int i = 3; i < NUM_LEVELS; i++) {
+        int src = copy_from[i - 3];
+        memcpy(LEVELS[i].grid, LEVELS[src].grid, sizeof(LEVELS[i].grid));
+        memcpy(LEVELS[i].elev, LEVELS[src].elev, sizeof(LEVELS[i].elev));
+    }
+}
+
+static void clear_screen(uint32_t *fb, uint32_t floor_col, uint32_t ceil_col, int horizon) {
+    if (horizon < 0) horizon = 0;
+    if (horizon > SCREEN_H) horizon = SCREEN_H;
+
+    for (int y = 0; y < horizon; y++) {
+        uint32_t *row = &fb[y * SCREEN_PITCH];
+        for (int x = 0; x < SCREEN_W; x++) {
+            row[x] = ceil_col;
+        }
+    }
+    for (int y = horizon; y < SCREEN_H; y++) {
+        uint32_t *row = &fb[y * SCREEN_PITCH];
+        for (int x = 0; x < SCREEN_W; x++) {
+            row[x] = floor_col;
+        }
+    }
+}
+
+static void draw_vline(uint32_t *fb, int x, int y0, int y1, uint32_t color) {
+    if (x < 0 || x >= SCREEN_W) return;
+    if (y0 < 0) y0 = 0;
+    if (y1 >= SCREEN_H) y1 = SCREEN_H - 1;
+    for (int y = y0; y <= y1; y++) {
+        fb[y * SCREEN_PITCH + x] = color;
+    }
+}
+
+static void draw_rect(uint32_t *fb, int x0, int y0, int w, int h, uint32_t color) {
+    for (int y = y0; y < y0 + h; y++) {
+        if (y < 0 || y >= SCREEN_H) continue;
+        for (int x = x0; x < x0 + w; x++) {
+            if (x < 0 || x >= SCREEN_W) continue;
+            fb[y * SCREEN_PITCH + x] = color;
+        }
+    }
+}
+
+static int is_solid(const Level *lvl, float x, float y, float player_z) {
+    int mx = (int)x;
+    int my = (int)y;
+    if (mx < 0 || mx >= MAP_W || my < 0 || my >= MAP_H) return 1;
+    int tile = lvl->grid[my][mx];
+    if (tile == 1 || tile == 2) return 1;
+    float cell_elev = lvl->elev[my][mx];
+    if (tile != 5 && cell_elev > player_z + 0.65f) return 1;
+    return 0;
+}
+
+static void render_raycast(
+    uint32_t *fb,
+    const Level *lvl,
+    float px,
+    float py,
+    float pz,
+    float angle,
+    float pitch,
+    float height_z,
+    float fov_rad,
+    int zoomed,
+    int shoot_flash
+) {
+    int horizon = (SCREEN_H / 2) + (int)pitch;
+    clear_screen(fb, lvl->floor_color, lvl->ceil_color, horizon);
+
+    float half_tan = tanf(fov_rad * 0.5f);
+
+    for (int col = 0; col < SCREEN_W; col++) {
+        float camera_x = (2.0f * col) / (float)SCREEN_W - 1.0f;
+        float ray_angle = angle + atanf(camera_x * half_tan);
+
+        float ray_dx = cosf(ray_angle);
+        float ray_dy = sinf(ray_angle);
+
+        int map_x = (int)px;
+        int map_y = (int)py;
+
+        float delta_dist_x = (fabsf(ray_dx) < 1e-6f) ? 1e30f : fabsf(1.0f / ray_dx);
+        float delta_dist_y = (fabsf(ray_dy) < 1e-6f) ? 1e30f : fabsf(1.0f / ray_dy);
+
+        float side_dist_x, side_dist_y;
+        int step_x, step_y;
+
+        if (ray_dx < 0) {
+            step_x = -1;
+            side_dist_x = (px - map_x) * delta_dist_x;
+        } else {
+            step_x = 1;
+            side_dist_x = (map_x + 1.0f - px) * delta_dist_x;
+        }
+
+        if (ray_dy < 0) {
+            step_y = -1;
+            side_dist_y = (py - map_y) * delta_dist_y;
+        } else {
+            step_y = 1;
+            side_dist_y = (map_y + 1.0f - py) * delta_dist_y;
+        }
+
+        int hit = 0;
+        int side = 0;
+        int tile_hit = 1;
+        int steps = 0;
+
+        while (!hit && steps < 64) {
+            steps++;
+            if (side_dist_x < side_dist_y) {
+                side_dist_x += delta_dist_x;
+                map_x += step_x;
+                side = 0;
+            } else {
+                side_dist_y += delta_dist_y;
+                map_y += step_y;
+                side = 1;
+            }
+
+            if (map_x < 0 || map_x >= MAP_W || map_y < 0 || map_y >= MAP_H) {
+                hit = 1;
+                tile_hit = 1;
+            } else if (lvl->grid[map_y][map_x] > 0 && lvl->grid[map_y][map_x] != 5) {
+                hit = 1;
+                tile_hit = lvl->grid[map_y][map_x];
+            }
+        }
+
+        float perp_wall_dist = (side == 0)
+            ? ((map_x - px + (1 - step_x) * 0.5f) / (fabsf(ray_dx) < 1e-6f ? 1e-6f : ray_dx))
+            : ((map_y - py + (1 - step_y) * 0.5f) / (fabsf(ray_dy) < 1e-6f ? 1e-6f : ray_dy));
+
+        if (!isfinite(perp_wall_dist) || perp_wall_dist < 0.05f) perp_wall_dist = 0.05f;
+
+        float wall_elev = (map_x >= 0 && map_x < MAP_W && map_y >= 0 && map_y < MAP_H) ? lvl->elev[map_y][map_x] : 0.0f;
+        float rel_h = (wall_elev - pz) * (float)SCREEN_H;
+
+        int line_height = (int)(SCREEN_H / perp_wall_dist);
+        if (line_height > SCREEN_H * 4) line_height = SCREEN_H * 4;
+
+        int z_offset = (int)(height_z / perp_wall_dist) - (int)(rel_h / perp_wall_dist);
+        int draw_start = -line_height / 2 + horizon + z_offset;
+        int draw_end = line_height / 2 + horizon + z_offset;
+
+        uint32_t base_col = lvl->wall_color;
+        if (tile_hit == 2) base_col = 0xFF3A7CA5;
+        if (tile_hit == 3) base_col = 0xFF38B000;
+        if (tile_hit == 4) base_col = 0xFFE09F3E;
+
+        uint8_t r = (base_col >> 16) & 0xFF;
+        uint8_t g = (base_col >> 8) & 0xFF;
+        uint8_t b = base_col & 0xFF;
+
+        if (side == 1) {
+            r = (uint8_t)(r * 0.7f);
+            g = (uint8_t)(g * 0.7f);
+            b = (uint8_t)(b * 0.7f);
+        }
+
+        float shade = 1.0f / (1.0f + perp_wall_dist * 0.08f);
+        r = (uint8_t)(r * shade);
+        g = (uint8_t)(g * shade);
+        b = (uint8_t)(b * shade);
+
+        uint32_t final_col = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+        draw_vline(fb, col, draw_start, draw_end, final_col);
+    }
+
+    if (!zoomed) {
+        int gun_x = SCREEN_W / 2 + 120;
+        int gun_y = SCREEN_H - 120 + (shoot_flash ? -14 : 0);
+        draw_rect(fb, gun_x, gun_y, 70, 120, 0xFF2B2F36);
+        draw_rect(fb, gun_x + 18, gun_y - 45, 22, 55, 0xFF1A1D22);
+        if (shoot_flash) {
+            draw_rect(fb, gun_x + 12, gun_y - 82, 34, 34, 0xFFFFCC00);
+        }
+    } else {
+        draw_rect(fb, 0, 0, SCREEN_W, 48, 0xFF090C10);
+        draw_rect(fb, 0, SCREEN_H - 48, SCREEN_W, 48, 0xFF090C10);
+        draw_rect(fb, 0, 0, 140, SCREEN_H, 0xFF090C10);
+        draw_rect(fb, SCREEN_W - 140, 0, 140, SCREEN_H, 0xFF090C10);
+    }
+
+    uint32_t ch_col = shoot_flash ? 0xFFFF4444 : 0xFF00FF66;
+    draw_rect(fb, SCREEN_W / 2 - 8, SCREEN_H / 2 - 1, 16, 2, ch_col);
+    draw_rect(fb, SCREEN_W / 2 - 1, SCREEN_H / 2 - 8, 2, 16, ch_col);
+
+    draw_rect(fb, 16, 16, 12 + lvl->id * 16, 14, 0xFF00D4FF);
+    int alt_h = (int)(pz * 28.0f) + 6;
+    if (alt_h < 6) alt_h = 6;
+    if (alt_h > 80) alt_h = 80;
+    draw_rect(fb, SCREEN_W - 28, SCREEN_H - 24 - alt_h, 12, alt_h, 0xFFE09F3E);
+}
+
+int main(int argc, char *argv[]) {
+    (void)argc;
+    (void)argv;
+
+    size_t single_fb_size = (SCREEN_PITCH * SCREEN_H * sizeof(uint32_t) + 0xFFFFF) & ~0xFFFFF;
+    SceUID mem0 = sceKernelAllocMemBlock("AgentVitaFB0", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, single_fb_size, NULL);
+    SceUID mem1 = sceKernelAllocMemBlock("AgentVitaFB1", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, single_fb_size, NULL);
+
+    void *ptr0 = NULL;
+    void *ptr1 = NULL;
+    if (mem0 >= 0) sceKernelGetMemBlockBase(mem0, &ptr0);
+    if (mem1 >= 0) sceKernelGetMemBlockBase(mem1, &ptr1);
+
+    uint32_t *fb[2] = { (uint32_t *)ptr0, (uint32_t *)ptr1 };
+    int buf_idx = 0;
+
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    init_levels();
+
+    int current_level = 0;
+    Level cur = LEVELS[current_level];
+    float px = cur.spawn_x;
+    float py = cur.spawn_y;
+    float pz = cur.spawn_z;
+    float angle = cur.spawn_angle;
+    float pitch = 0.0f;
+
+    float jump_z = 0.0f;
+    float jump_vel = 0.0f;
+    int crouching = 0;
+    float crouch_offset = 0.0f;
+    int shoot_timer = 0;
+
+    uint32_t prev_buttons = 0;
+
+    while (1) {
+        SceCtrlData pad;
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+
+        uint32_t pressed = pad.buttons & ~prev_buttons;
+        prev_buttons = pad.buttons;
+
+        if (pressed & SCE_CTRL_RIGHT) {
+            LEVELS[current_level] = cur;
+            current_level = (current_level + 1) % NUM_LEVELS;
+            cur = LEVELS[current_level];
+            px = cur.spawn_x; py = cur.spawn_y; pz = cur.spawn_z; angle = cur.spawn_angle;
+            pitch = jump_z = jump_vel = crouch_offset = 0.0f; crouching = 0;
+        }
+        if (pressed & SCE_CTRL_LEFT) {
+            LEVELS[current_level] = cur;
+            current_level = (current_level - 1 + NUM_LEVELS) % NUM_LEVELS;
+            cur
