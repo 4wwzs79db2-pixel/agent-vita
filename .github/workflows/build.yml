@@ -8,30 +8,25 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk:latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install VitaSDK & vitaGL
+      - name: Install vitaGL & dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config wget git libelf-dev
-          wget -q https://github.com/vitasdk/vdpm/raw/master/bootstrap-vitasdk.sh
-          chmod +x bootstrap-vitasdk.sh
-          ./bootstrap-vitasdk.sh
-          echo "/usr/local/vitasdk/bin" >> $GITHUB_PATH
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          yes | vdpm vitaGL
+          vita-pacman -Sy --noconfirm
+          vita-pacman -S --noconfirm --needed vitagl-headers vitagl-libs mathneon taihen-dev || yes | vdpm vitaGL
 
       - name: Build VPK
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          arm-vita-eabi-ld --version | head -n 1
-          vita-elf-create --version 2>&1 || true
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
-          make -j$(nproc) || { arm-vita-eabi-readelf -l agent_vita || true; exit 1; }
+          make -j$(nproc)
           cp agent_vita.vpk ../
 
       - name: Upload VPK artifact
