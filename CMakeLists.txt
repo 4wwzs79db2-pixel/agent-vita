@@ -26,6 +26,7 @@ target_link_libraries(${PROJECT_NAME}
   -Wl,--start-group
   vitaGL
   vitashark
+  SceShaccCgExt_stub
   SceShaccCg_stub
   mathneon
   taihen_stub
