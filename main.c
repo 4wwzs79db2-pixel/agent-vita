@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Eksplicit heap/stack-størrelse for newlib / VitaSDK så malloc og vitaGL ikke fejler ved opstart
+int _newlib_heap_size_user = 128 * 1024 * 1024;
+unsigned int sceLibcHeapSize = 16 * 1024 * 1024;
+
 #define SCREEN_W 960
 #define SCREEN_H 544
 #define DEG2RAD(x) ((x) * 0.017453292519943295f)
@@ -112,22 +116,16 @@ static void draw_box(float cx, float cy, float cz, float sx, float sy, float sz,
     float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
     glColor3f(r, g, b);
     glBegin(GL_TRIANGLES);
-        // Front
         emit_quad(cx - hx, cy - hy, cz + hz, cx + hx, cy - hy, cz + hz,
                   cx + hx, cy + hy, cz + hz, cx - hx, cy + hy, cz + hz);
-        // Back
         emit_quad(cx + hx, cy - hy, cz - hz, cx - hx, cy - hy, cz - hz,
                   cx - hx, cy + hy, cz - hz, cx + hx, cy + hy, cz - hz);
-        // Left
         emit_quad(cx - hx, cy - hy, cz - hz, cx - hx, cy - hy, cz + hz,
                   cx - hx, cy + hy, cz + hz, cx - hx, cy + hy, cz - hz);
-        // Right
         emit_quad(cx + hx, cy - hy, cz + hz, cx + hx, cy - hy, cz - hz,
                   cx + hx, cy + hy, cz - hz, cx + hx, cy + hy, cz + hz);
-        // Top
         emit_quad(cx - hx, cy + hy, cz + hz, cx + hx, cy + hy, cz + hz,
                   cx + hx, cy + hy, cz - hz, cx - hx, cy + hy, cz - hz);
-        // Bottom
         emit_quad(cx - hx, cy - hy, cz - hz, cx + hx, cy - hy, cz - hz,
                   cx + hx, cy - hy, cz + hz, cx - hx, cy - hy, cz + hz);
     glEnd();
@@ -155,7 +153,7 @@ static void draw_cone_tier(float cx, float base_y, float cz, float radius, float
 
 static void draw_ground(void) {
     const float tile = 4.0f;
-    const int half_tiles = 20;
+    const int half_tiles = 18;
 
     glBegin(GL_TRIANGLES);
     for (int gx = -half_tiles; gx < half_tiles; gx++) {
@@ -304,7 +302,7 @@ int main(int argc, char *argv[]) {
     (void)argv;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1800000, SCE_GXM_MULTISAMPLE_NONE);
+    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x800000, SCE_GXM_MULTISAMPLE_NONE);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
