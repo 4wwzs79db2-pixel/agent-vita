@@ -1,387 +1,414 @@
 #include <psp2/ctrl.h>
-#include <psp2/gxm.h>
 #include <psp2/kernel/processmgr.h>
 #include <vitaGL.h>
+#include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 #define SCREEN_W 960
 #define SCREEN_H 544
-#define MAP_W 16
-#define MAP_H 16
-#define NUM_LEVELS 10
-#define MAX_ENEMIES 6
-#define PI_F 3.14159265f
+#define DEG2RAD(x) ((x) * 0.017453292519943295f)
+#define NUM_TREES 28
+#define NUM_TARGETS 8
+
+typedef struct {
+    float x, z;
+    float radius;
+    float height;
+    int style; // 0 = fyr/kegle, 1 = løvtræ/kube-krone, 2 = høj slank
+} Tree;
 
 typedef struct {
     float x, y, z;
-    int hp;
-    int alive;
-    int hit_flash;
-    float cooldown;
-} Enemy;
+    float radius;
+    bool hit;
+    float hit_timer;
+} Target;
 
 typedef struct {
-    int id;
-    const char *name;
-    float spawn_x, spawn_y, spawn_angle;
-    float sky_r, sky_g, sky_b;
-    float fog_r, fog_g, fog_b;
-    float wall_r, wall_g, wall_b;
-    int grid[MAP_H][MAP_W];
-    Enemy enemies[MAX_ENEMIES];
-    int enemy_count;
-} Level;
+    float x, y, z;
+    float yaw;
+    float pitch;
+    float muzzle_flash;
+    int score;
+    int shots;
+} Player;
 
-static const int BASE_GRID[MAP_H][MAP_W] = {
-    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-    {1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1},
-    {1,0,0,0,0,0,2,5,5,5,1,1,1,0,0,1},
-    {1,0,0,1,0,0,1,0,0,0,1,0,0,0,0,1},
-    {1,0,0,1,0,0,1,1,2,1,1,0,1,1,0,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1},
-    {1,1,1,0,1,1,1,0,1,1,1,0,1,0,1,1},
-    {1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,1},
-    {1,0,1,1,1,0,1,0,1,0,1,1,1,1,0,1},
-    {1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,1},
-    {1,0,1,0,1,1,1,0,1,1,1,0,1,1,0,1},
-    {1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,1},
-    {1,0,1,1,1,0,1,1,2,1,1,0,1,0,1,1},
-    {1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1},
-    {1,0,0,0,0,0,0,0,0,1,0,0,0,0,3,1},
-    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
-};
+static Tree trees[NUM_TREES];
+static Target targets[NUM_TARGETS];
+static Player player;
 
-static Level LEVELS[NUM_LEVELS] = {
-    { 1, "DAM",        2.0f, 2.0f, 0.0f, 0.14f,0.22f,0.32f, 0.14f,0.22f,0.32f, 0.52f,0.58f,0.65f },
-    { 2, "FACILITY",   2.0f, 2.0f, 0.0f, 0.10f,0.14f,0.18f, 0.10f,0.14f,0.18f, 0.45f,0.54f,0.62f },
-    { 3, "RUNWAY",     2.0f, 2.0f, 0.0f, 0.18f,0.26f,0.38f, 0.18f,0.26f,0.38f, 0.68f,0.58f,0.46f },
-    { 4, "SURFACE",    2.0f, 2.0f, 0.0f, 0.35f,0.45f,0.56f, 0.35f,0.45f,0.56f, 0.55f,0.68f,0.78f },
-    { 5, "BUNKER",     2.0f, 2.0f, 0.0f, 0.08f,0.10f,0.12f, 0.08f,0.10f,0.12f, 0.42f,0.44f,0.48f },
-    { 6, "SILO",       2.0f, 2.0f, 0.0f, 0.12f,0.16f,0.22f, 0.12f,0.16f,0.22f, 0.58f,0.48f,0.38f },
-    { 7, "FRIGATE",    2.0f, 2.0f, 0.0f, 0.14f,0.24f,0.34f, 0.14f,0.24f,0.34f, 0.48f,0.60f,0.72f },
-    { 8, "ARCHIVE",    2.0f, 2.0f, 0.0f, 0.16f,0.13f,0.10f, 0.16f,0.13f,0.10f, 0.66f,0.54f,0.42f },
-    { 9, "STREETS",    2.0f, 2.0f, 0.0f, 0.20f,0.22f,0.28f, 0.20f,0.22f,0.28f, 0.56f,0.56f,0.62f },
-    {10, "CRADLE",     2.0f, 2.0f, 0.0f, 0.18f,0.12f,0.22f, 0.18f,0.12f,0.22f, 0.68f,0.46f,0.60f }
-};
+static float deadzone(int v) {
+    float f = (v - 128) / 128.0f;
+    if (fabsf(f) < 0.16f) return 0.0f;
+    return f;
+}
 
-static void init_levels(void) {
-    for (int i = 0; i < NUM_LEVELS; i++) {
-        memcpy(LEVELS[i].grid, BASE_GRID, sizeof(BASE_GRID));
-        LEVELS[i].enemy_count = 4;
-        Enemy e[4] = {
-            { 5.5f, 2.0f, 0.0f, 60 + i * 5, 1, 0, 0.0f },
-            { 8.5f, 2.5f, 0.0f, 60 + i * 5, 1, 0, 0.0f },
-            { 5.5f, 7.5f, 0.0f, 70 + i * 5, 1, 0, 0.0f },
-            { 12.5f,13.5f,0.0f, 80 + i * 5, 1, 0, 0.0f }
-        };
-        memcpy(LEVELS[i].enemies, e, sizeof(e));
+static void init_world(void) {
+    memset(&player, 0, sizeof(player));
+    player.x = 0.0f;
+    player.y = 2.0f;
+    player.z = 26.0f;
+    player.yaw = 0.0f;
+    player.pitch = 0.0f;
+
+    unsigned int seed = 1337u;
+    for (int i = 0; i < NUM_TREES; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        float rx = ((seed & 0xFFFF) / 65535.0f) * 90.0f - 45.0f;
+        seed = seed * 1664525u + 1013904223u;
+        float rz = ((seed & 0xFFFF) / 65535.0f) * 90.0f - 55.0f;
+
+        // Hold startområdet omkring spilleren fri
+        if (fabsf(rx - player.x) < 6.0f && fabsf(rz - player.z) < 6.0f) {
+            rx += (rx >= 0.0f) ? 8.0f : -8.0f;
+        }
+
+        trees[i].x = rx;
+        trees[i].z = rz;
+        trees[i].style = i % 3;
+        trees[i].radius = 0.55f + (i % 4) * 0.18f;
+        trees[i].height = 6.5f + (i % 5) * 1.4f;
+    }
+
+    float target_coords[NUM_TARGETS][3] = {
+        {-12.0f, 2.2f,  6.0f},
+        {  0.0f, 2.5f,  2.0f},
+        { 13.0f, 2.2f,  5.0f},
+        {-20.0f, 3.0f,-12.0f},
+        { -6.0f, 2.0f,-18.0f},
+        {  8.0f, 3.2f,-22.0f},
+        { 22.0f, 2.4f,-14.0f},
+        {  0.0f, 4.0f,-36.0f},
+    };
+
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        targets[i].x = target_coords[i][0];
+        targets[i].y = target_coords[i][1];
+        targets[i].z = target_coords[i][2];
+        targets[i].radius = 1.35f;
+        targets[i].hit = false;
+        targets[i].hit_timer = 0.0f;
     }
 }
 
-static void perspective_gl(float fov_deg, float aspect, float znear, float zfar) {
-    float fh = tanf(fov_deg * PI_F / 360.0f) * znear;
-    float fw = fh * aspect;
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glFrustum(-fw, fw, -fh, fh, znear, zfar);
-}
-
-static void draw_box_3d(float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
-    glBegin(GL_QUADS);
-    glColor3f(r * 1.15f, g * 1.15f, b * 1.15f);
-    glVertex3f(x0, z1, y0); glVertex3f(x1, z1, y0); glVertex3f(x1, z1, y1); glVertex3f(x0, z1, y1);
+static void draw_box(float cx, float cy, float cz, float sx, float sy, float sz,
+                     float r, float g, float b) {
+    float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
     glColor3f(r, g, b);
-    glVertex3f(x0, z0, y1); glVertex3f(x1, z0, y1); glVertex3f(x1, z1, y1); glVertex3f(x0, z1, y1);
-    glVertex3f(x1, z0, y0); glVertex3f(x0, z0, y0); glVertex3f(x0, z1, y0); glVertex3f(x1, z1, y0);
-    glColor3f(r * 0.72f, g * 0.72f, b * 0.72f);
-    glVertex3f(x0, z0, y0); glVertex3f(x0, z0, y1); glVertex3f(x0, z1, y1); glVertex3f(x0, z1, y0);
-    glVertex3f(x1, z0, y1); glVertex3f(x1, z0, y0); glVertex3f(x1, z1, y0); glVertex3f(x1, z1, y1);
+    glBegin(GL_QUADS);
+        // Front / Back
+        glVertex3f(cx - hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz + hz);
+        glVertex3f(cx + hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz + hz);
+
+        glVertex3f(cx + hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz - hz);
+        glVertex3f(cx - hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz - hz);
+
+        // Left / Right
+        glVertex3f(cx - hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz + hz);
+        glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz - hz);
+
+        glVertex3f(cx + hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz - hz);
+        glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz + hz);
+
+        // Top / Bottom
+        glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx + hx, cy + hy, cz + hz);
+        glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx - hx, cy + hy, cz - hz);
+
+        glVertex3f(cx - hx, cy - hy, cz - hz); glVertex3f(cx + hx, cy - hy, cz - hz);
+        glVertex3f(cx + hx, cy - hy, cz + hz); glVertex3f(cx - hx, cy - hy, cz + hz);
     glEnd();
 }
 
-static void draw_enemy_3d(const Enemy *e, float cam_x, float cam_y) {
-    if (!e->alive) return;
-    float dx = cam_x - e->x;
-    float dy = cam_y - e->y;
-    float len = hypotf(dx, dy);
-    if (len < 0.001f) len = 0.001f;
-    float nx = -dy / len * 0.28f;
-    float ny = dx / len * 0.28f;
-
-    float r = e->hit_flash ? 1.0f : 0.22f;
-    float g = e->hit_flash ? 0.35f : 0.30f;
-    float b = e->hit_flash ? 0.35f : 0.42f;
-
-    glBegin(GL_QUADS);
+static void draw_cone_tier(float cx, float base_y, float cz, float radius, float height,
+                           float r, float g, float b) {
+    const int segs = 8;
     glColor3f(r, g, b);
-    glVertex3f(e->x - nx, 0.0f, e->y - ny);
-    glVertex3f(e->x + nx, 0.0f, e->y + ny);
-    glVertex3f(e->x + nx, 1.35f, e->y + ny);
-    glVertex3f(e->x - nx, 1.35f, e->y - ny);
+    glBegin(GL_TRIANGLES);
+    for (int i = 0; i < segs; i++) {
+        float a0 = (2.0f * 3.14159265f * i) / segs;
+        float a1 = (2.0f * 3.14159265f * (i + 1)) / segs;
+        float x0 = cx + cosf(a0) * radius;
+        float z0 = cz + sinf(a0) * radius;
+        float x1 = cx + cosf(a1) * radius;
+        float z1 = cz + sinf(a1) * radius;
 
-    glColor3f(e->hit_flash ? 1.0f : 0.85f, e->hit_flash ? 0.5f : 0.68f, e->hit_flash ? 0.5f : 0.55f);
-    glVertex3f(e->x - nx * 0.55f, 1.35f, e->y - ny * 0.55f);
-    glVertex3f(e->x + nx * 0.55f, 1.35f, e->y + ny * 0.55f);
-    glVertex3f(e->x + nx * 0.55f, 1.78f, e->y + ny * 0.55f);
-    glVertex3f(e->x - nx * 0.55f, 1.78f, e->y - ny * 0.55f);
+        glVertex3f(cx, base_y + height, cz);
+        glVertex3f(x0, base_y, z0);
+        glVertex3f(x1, base_y, z1);
+    }
     glEnd();
 }
 
-static void draw_rect_2d(float x, float y, float w, float h, float r, float g, float b, float a) {
-    glColor4f(r, g, b, a);
+static void draw_ground(void) {
+    const float tile = 4.0f;
+    const int half_tiles = 24;
+
     glBegin(GL_QUADS);
-    glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
-    glEnd();
-}
+    for (int gx = -half_tiles; gx < half_tiles; gx++) {
+        for (int gz = -half_tiles; gz < half_tiles; gz++) {
+            float x0 = gx * tile;
+            float z0 = gz * tile;
+            float x1 = x0 + tile;
+            float z1 = z0 + tile;
 
-static int is_solid(const Level *lvl, float x, float y) {
-    int mx = (int)x, my = (int)y;
-    if (mx < 0 || mx >= MAP_W || my < 0 || my >= MAP_H) return 1;
-    int t = lvl->grid[my][mx];
-    return (t == 1 || t == 2);
-}
+            int parity = (gx + gz) & 1;
+            float shade = parity ? 0.22f : 0.17f;
+            float dist = sqrtf((x0 + 2.0f) * (x0 + 2.0f) + (z0 + 2.0f) * (z0 + 2.0f));
+            float moss = (dist > 34.0f) ? -0.05f : 0.03f;
 
-static void fire_hitscan(Level *lvl, float px, float py, float angle, int weapon, int *hit_marker) {
-    float max_d = (weapon == 2) ? 14.0f : 11.0f;
-    for (float d = 0.25f; d < max_d; d += 0.12f) {
-        float rx = px + cosf(angle) * d;
-        float ry = py + sinf(angle) * d;
-        if (is_solid(lvl, rx, ry)) break;
-        for (int i = 0; i < lvl->enemy_count; i++) {
-            Enemy *e = &lvl->enemies[i];
-            if (!e->alive) continue;
-            if (hypotf(e->x - rx, e->y - ry) < 0.42f) {
-                e->hp -= (weapon == 2) ? 24 : 38;
-                e->hit_flash = 5;
-                *hit_marker = 6;
-                if (e->hp <= 0) { e->hp = 0; e->alive = 0; }
-                return;
-            }
+            glColor3f(0.11f + moss * 0.4f, shade + moss, 0.09f);
+            glVertex3f(x0, 0.0f, z1);
+            glVertex3f(x1, 0.0f, z1);
+            glVertex3f(x1, 0.0f, z0);
+            glVertex3f(x0, 0.0f, z0);
         }
     }
+    glEnd();
+}
+
+static void draw_trees(void) {
+    for (int i = 0; i < NUM_TREES; i++) {
+        const Tree *t = &trees[i];
+        float trunk_h = t->height * 0.42f;
+        draw_box(t->x, trunk_h * 0.5f, t->z, t->radius, trunk_h, t->radius, 0.36f, 0.22f, 0.12f);
+
+        if (t->style == 0) {
+            // Fyrretræ med to kegler
+            draw_cone_tier(t->x, trunk_h * 0.85f, t->z, t->radius * 3.1f, t->height * 0.42f, 0.08f, 0.34f, 0.14f);
+            draw_cone_tier(t->x, trunk_h * 0.85f + t->height * 0.25f, t->z, t->radius * 2.2f, t->height * 0.36f, 0.12f, 0.44f, 0.18f);
+        } else if (t->style == 1) {
+            // Løvtræ med lagdelt krone
+            draw_box(t->x, trunk_h + t->height * 0.22f, t->z, t->radius * 4.4f, t->height * 0.34f, t->radius * 4.4f, 0.14f, 0.42f, 0.16f);
+            draw_box(t->x, trunk_h + t->height * 0.44f, t->z, t->radius * 2.8f, t->height * 0.22f, t->radius * 2.8f, 0.20f, 0.52f, 0.20f);
+        } else {
+            // Høj slank cypres
+            draw_cone_tier(t->x, trunk_h * 0.8f, t->z, t->radius * 2.0f, t->height * 0.65f, 0.06f, 0.28f, 0.16f);
+        }
+    }
+}
+
+static void draw_targets(void) {
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        const Target *tg = &targets[i];
+        // Stolpe
+        draw_box(tg->x, tg->y * 0.5f, tg->z, 0.25f, tg->y, 0.25f, 0.45f, 0.45f, 0.50f);
+
+        // Skydemål (ydre rød ring + lys kerne, eller grå/gul når ramt)
+        float sz = tg->radius * 1.6f;
+        if (tg->hit) {
+            draw_box(tg->x, tg->y, tg->z, sz, sz, 0.35f, 0.95f, 0.80f, 0.15f);
+        } else {
+            draw_box(tg->x, tg->y, tg->z, sz, sz, 0.45f, 0.85f, 0.16f, 0.16f);
+            draw_box(tg->x, tg->y, tg->z + 0.06f, sz * 0.45f, sz * 0.45f, 0.48f, 0.96f, 0.96f, 0.92f);
+        }
+    }
+}
+
+static void fire_weapon(void) {
+    player.shots++;
+    player.muzzle_flash = 0.08f;
+
+    float yaw_r = DEG2RAD(player.yaw);
+    float pitch_r = DEG2RAD(player.pitch);
+    float dir_x = -sinf(yaw_r) * cosf(pitch_r);
+    float dir_y = sinf(pitch_r);
+    float dir_z = -cosf(yaw_r) * cosf(pitch_r);
+
+    float best_t = 120.0f;
+    int best_idx = -1;
+
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        float oc_x = targets[i].x - player.x;
+        float oc_y = targets[i].y - player.y;
+        float oc_z = targets[i].z - player.z;
+
+        float proj = oc_x * dir_x + oc_y * dir_y + oc_z * dir_z;
+        if (proj < 0.0f || proj > best_t) continue;
+
+        float px = player.x + dir_x * proj;
+        float py = player.y + dir_y * proj;
+        float pz = player.z + dir_z * proj;
+
+        float dx = px - targets[i].x;
+        float dy = py - targets[i].y;
+        float dz = pz - targets[i].z;
+        float dist2 = dx * dx + dy * dy + dz * dz;
+
+        float hit_r = targets[i].radius * 1.15f;
+        if (dist2 <= hit_r * hit_r) {
+            best_t = proj;
+            best_idx = i;
+        }
+    }
+
+    if (best_idx >= 0) {
+        if (!targets[best_idx].hit) {
+            player.score += 100;
+        }
+        targets[best_idx].hit = true;
+        targets[best_idx].hit_timer = 3.5f;
+    }
+}
+
+static void draw_hud(void) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_FOG);
+
+    // Sigtekorn i midten
+    float cx = SCREEN_W * 0.5f;
+    float cy = SCREEN_H * 0.5f;
+    glColor3f(1.0f, 0.92f, 0.25f);
+    glBegin(GL_LINES);
+        glVertex2f(cx - 14, cy); glVertex2f(cx - 4, cy);
+        glVertex2f(cx + 4,  cy); glVertex2f(cx + 14, cy);
+        glVertex2f(cx, cy - 14); glVertex2f(cx, cy - 4);
+        glVertex2f(cx, cy + 4);  glVertex2f(cx, cy + 14);
+    glEnd();
+
+    // Simpel skudglimt nederst til højre
+    if (player.muzzle_flash > 0.0f) {
+        glColor3f(1.0f, 0.78f, 0.20f);
+        glBegin(GL_TRIANGLES);
+            glVertex2f(cx + 110, SCREEN_H - 95);
+            glVertex2f(cx + 75,  SCREEN_H - 30);
+            glVertex2f(cx + 150, SCREEN_H - 30);
+        glEnd();
+    }
+
+    // Score-bjælke øverst til venstre (100 point pr. ramt mål, op til 800)
+    float bar_w = (player.score / 800.0f) * 200.0f;
+    if (bar_w > 200.0f) bar_w = 200.0f;
+    glColor3f(0.15f, 0.15f, 0.18f);
+    glBegin(GL_QUADS);
+        glVertex2f(18, 18); glVertex2f(222, 18); glVertex2f(222, 34); glVertex2f(18, 34);
+    glEnd();
+    glColor3f(0.20f, 0.85f, 0.35f);
+    glBegin(GL_QUADS);
+        glVertex2f(20, 20); glVertex2f(20 + bar_w, 20); glVertex2f(20 + bar_w, 32); glVertex2f(20, 32);
+    glEnd();
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_FOG);
 }
 
 int main(int argc, char *argv[]) {
-    (void)argc; (void)argv;
+    (void)argc;
+    (void)argv;
 
-    vglInitExtended(0, SCREEN_W, SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
+    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1000000, SCE_GXM_MULTISAMPLING_4X);
+
     glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthFunc(GL_LEQUAL);
+    glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
 
-    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    init_levels();
+    // Turok-inspireret horisont-tåge
+    GLfloat fog_color[4] = {0.34f, 0.46f, 0.52f, 1.0f};
+    glEnable(GL_FOG);
+    glFogi(GL_FOG_MODE, GL_LINEAR);
+    glFogfv(GL_FOG_COLOR, fog_color);
+    glFogf(GL_FOG_START, 24.0f);
+    glFogf(GL_FOG_END, 78.0f);
 
-    int cur_lvl = 0;
-    Level lvl = LEVELS[cur_lvl];
-    float px = lvl.spawn_x, py = lvl.spawn_y, yaw = lvl.spawn_angle, pitch = 0.0f;
-    float jump_y = 0.0f, jump_vel = 0.0f, crouch_y = 0.0f;
-    int crouching = 0, hp = 100, weapon = 1, ammo = 12;
-    int shoot_timer = 0, hit_marker = 0;
-    float fire_cd = 0.0f;
-    uint32_t prev_btn = 0;
+    init_world();
+
+    SceCtrlData pad, prev_pad;
+    memset(&prev_pad, 0, sizeof(prev_pad));
+    float fire_cooldown = 0.0f;
 
     while (1) {
-        SceCtrlData pad;
         sceCtrlPeekBufferPositive(0, &pad, 1);
-        uint32_t pressed = pad.buttons & ~prev_btn;
-        prev_btn = pad.buttons;
 
-        if (pressed & SCE_CTRL_RIGHT) {
-            LEVELS[cur_lvl] = lvl;
-            cur_lvl = (cur_lvl + 1) % NUM_LEVELS;
-            lvl = LEVELS[cur_lvl];
-            px = lvl.spawn_x; py = lvl.spawn_y; yaw = lvl.spawn_angle; pitch = 0.0f; hp = 100;
-        }
-        if (pressed & SCE_CTRL_LEFT) {
-            LEVELS[cur_lvl] = lvl;
-            cur_lvl = (cur_lvl - 1 + NUM_LEVELS) % NUM_LEVELS;
-            lvl = LEVELS[cur_lvl];
-            px = lvl.spawn_x; py = lvl.spawn_y; yaw = lvl.spawn_angle; pitch = 0.0f; hp = 100;
+        float dt = 1.0f / 60.0f;
+        if (fire_cooldown > 0.0f) fire_cooldown -= dt;
+        if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
+
+        // Nulstil mål med START
+        if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
+            init_world();
         }
 
-        if (pressed & SCE_CTRL_SQUARE) {
-            weapon = (weapon == 1) ? 2 : 1;
-            ammo = (weapon == 1) ? 12 : 30;
+        // Twin-stick styring
+        float lx = deadzone(pad.lx);
+        float ly = deadzone(pad.ly);
+        float rx = deadzone(pad.rx);
+        float ry = deadzone(pad.ry);
+
+        player.yaw   -= rx * 135.0f * dt;
+        player.pitch -= ry * 85.0f * dt;
+        if (player.pitch > 55.0f)  player.pitch = 55.0f;
+        if (player.pitch < -55.0f) player.pitch = -55.0f;
+
+        float yaw_r = DEG2RAD(player.yaw);
+        float fwd_x = -sinf(yaw_r);
+        float fwd_z = -cosf(yaw_r);
+        float right_x = cosf(yaw_r);
+        float right_z = -sinf(yaw_r);
+
+        float move_speed = 13.0f * dt;
+        player.x += (fwd_x * (-ly) + right_x * lx) * move_speed;
+        player.z += (fwd_z * (-ly) + right_z * lx) * move_speed;
+
+        // Blød grænse så man ikke går ud i intetheden
+        if (player.x < -46.0f) player.x = -46.0f;
+        if (player.x >  46.0f) player.x =  46.0f;
+        if (player.z < -56.0f) player.z = -56.0f;
+        if (player.z >  46.0f) player.z =  46.0f;
+
+        // Skyd på R-trigger eller kryds
+        bool fire_held = (pad.buttons & SCE_CTRL_RTRIGGER) || (pad.buttons & SCE_CTRL_CROSS);
+        if (fire_held && fire_cooldown <= 0.0f) {
+            fire_weapon();
+            fire_cooldown = 0.22f;
         }
 
-        if ((pressed & SCE_CTRL_CROSS) && jump_y == 0.0f) { crouching = 0; jump_vel = 0.14f; }
-        if (pressed & SCE_CTRL_CIRCLE) crouching = !crouching;
-        if (jump_y > 0.0f || jump_vel > 0.0f) {
-            jump_y += jump_vel; jump_vel -= 0.009f;
-            if (jump_y <= 0.0f) { jump_y = 0.0f; jump_vel = 0.0f; }
-        }
-        float target_crouch = crouching ? -0.35f : 0.0f;
-        crouch_y += (target_crouch - crouch_y) * 0.25f;
-
-        int zooming = (pad.buttons & SCE_CTRL_LTRIGGER) ? 1 : 0;
-        float fov = zooming ? 26.0f : 65.0f;
-
-        if (fire_cd > 0.0f) fire_cd -= 0.1f;
-        int want_fire = (weapon == 2) ? ((pad.buttons & SCE_CTRL_RTRIGGER) != 0) : ((pressed & SCE_CTRL_RTRIGGER) != 0);
-        if (want_fire && fire_cd <= 0.0f && ammo > 0) {
-            ammo--;
-            shoot_timer = 4;
-            fire_cd = (weapon == 2) ? 0.22f : 0.45f;
-            fire_hitscan(&lvl, px, py, yaw, weapon, &hit_marker);
-        }
-        if (shoot_timer > 0) shoot_timer--;
-        if (hit_marker > 0) hit_marker--;
-
-        if (pressed & SCE_CTRL_TRIANGLE) {
-            int tx = (int)(px + cosf(yaw) * 1.15f);
-            int ty = (int)(py + sinf(yaw) * 1.15f);
-            if (tx >= 0 && tx < MAP_W && ty >= 0 && ty < MAP_H) {
-                if (lvl.grid[ty][tx] == 2) lvl.grid[ty][tx] = 0;
-                else if (lvl.grid[ty][tx] == 3) {
-                    LEVELS[cur_lvl] = lvl;
-                    cur_lvl = (cur_lvl + 1) % NUM_LEVELS;
-                    lvl = LEVELS[cur_lvl];
-                    px = lvl.spawn_x; py = lvl.spawn_y; yaw = lvl.spawn_angle; pitch = 0.0f; hp = 100;
+        // Opdater ramte mål så de genopstår efter et par sekunder
+        for (int i = 0; i < NUM_TARGETS; i++) {
+            if (targets[i].hit) {
+                targets[i].hit_timer -= dt;
+                if (targets[i].hit_timer <= 0.0f) {
+                    targets[i].hit = false;
                 }
             }
         }
 
-        float lx = (pad.lx - 128) / 128.0f;
-        float ly = (pad.ly - 128) / 128.0f;
-        float rx = (pad.rx - 128) / 128.0f;
-        float ry = (pad.ry - 128) / 128.0f;
-        if (fabsf(lx) < 0.15f) lx = 0.0f;
-        if (fabsf(ly) < 0.15f) ly = 0.0f;
-        if (fabsf(rx) < 0.15f) rx = 0.0f;
-        if (fabsf(ry) < 0.15f) ry = 0.0f;
-
-        float sens = zooming ? 0.45f : 1.0f;
-        yaw += rx * 0.055f * sens;
-        pitch -= ry * 0.045f * sens;
-        if (pitch > 1.1f) pitch = 1.1f;
-        if (pitch < -1.1f) pitch = -1.1f;
-
-        float fwd = -ly, strafe = lx;
-        float spd = crouching ? 0.032f : 0.062f;
-        float dx = (cosf(yaw) * fwd - sinf(yaw) * strafe) * spd;
-        float dy = (sinf(yaw) * fwd + cosf(yaw) * strafe) * spd;
-        if (!is_solid(&lvl, px + dx, py)) px += dx;
-        if (!is_solid(&lvl, px, py + dy)) py += dy;
-
-        for (int i = 0; i < lvl.enemy_count; i++) {
-            Enemy *e = &lvl.enemies[i];
-            if (!e->alive) continue;
-            if (e->hit_flash > 0) e->hit_flash--;
-            if (e->cooldown > 0.0f) e->cooldown -= 0.02f;
-            if (hypotf(px - e->x, py - e->y) < 7.5f && e->cooldown <= 0.0f) {
-                hp -= 3; if (hp < 0) hp = 0;
-                e->cooldown = 1.5f;
-            }
-        }
-
-        glClearColor(lvl.sky_r, lvl.sky_g, lvl.sky_b, 1.0f);
+        glViewport(0, 0, SCREEN_W, SCREEN_H);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        perspective_gl(fov, (float)SCREEN_W / (float)SCREEN_H, 0.05f, 80.0f);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-
-        float eye_y = 1.15f + jump_y + crouch_y;
-        float look_x = px + cosf(yaw) * cosf(pitch);
-        float look_y = eye_y + sinf(pitch);
-        float look_z = py + sinf(yaw) * cosf(pitch);
-
-        float fx = look_x - px, fy = look_y - eye_y, fz = look_z - py;
-        float fl = sqrtf(fx*fx + fy*fy + fz*fz); fx/=fl; fy/=fl; fz/=fl;
-        float ux = 0.0f, uy = 1.0f, uz = 0.0f;
-        float sx = fy*uz - fz*uy, sy = fz*ux - fx*uz, sz = fx*uy - fy*ux;
-        float sl = sqrtf(sx*sx + sy*sy + sz*sz); sx/=sl; sy/=sl; sz/=sl;
-        ux = sy*fz - sz*fy; uy = sz*fx - sx*fz; uz = sx*fy - sy*fx;
-        float m[16] = {
-            sx, ux, -fx, 0.0f,
-            sy, uy, -fy, 0.0f,
-            sz, uz, -fz, 0.0f,
-            0.0f, 0.0f, 0.0f, 1.0f
-        };
-        glMultMatrixf(m);
-        glTranslatef(-px, -eye_y, -py);
-
-        glBegin(GL_QUADS);
-        glColor3f(lvl.wall_r * 0.45f, lvl.wall_g * 0.45f, lvl.wall_b * 0.45f);
-        glVertex3f(0.0f, 0.0f, 0.0f);
-        glVertex3f(MAP_W, 0.0f, 0.0f);
-        glVertex3f(MAP_W, 0.0f, MAP_H);
-        glVertex3f(0.0f, 0.0f, MAP_H);
-        glEnd();
-
-        for (int y = 0; y < MAP_H; y++) {
-            for (int x = 0; x < MAP_W; x++) {
-                int t = lvl.grid[y][x];
-                if (t == 1) draw_box_3d((float)x, (float)y, 0.0f, x + 1.0f, y + 1.0f, 2.8f, lvl.wall_r, lvl.wall_g, lvl.wall_b);
-                else if (t == 2) draw_box_3d((float)x, (float)y, 0.0f, x + 1.0f, y + 1.0f, 2.4f, 0.85f, 0.65f, 0.18f);
-                else if (t == 3) draw_box_3d((float)x + 0.15f, (float)y + 0.15f, 0.0f, x + 0.85f, y + 0.85f, 2.2f, 0.22f, 0.92f, 0.45f);
-                else if (t == 5) draw_box_3d((float)x, (float)y, 0.75f, x + 1.0f, y + 1.0f, 0.95f, 0.78f, 0.62f, 0.36f);
-            }
-        }
-
-        for (int i = 0; i < lvl.enemy_count; i++) {
-            draw_enemy_3d(&lvl.enemies[i], px, py);
-        }
-
-        glDisable(GL_DEPTH_TEST);
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+        float aspect = (float)SCREEN_W / (float)SCREEN_H;
+        float fov = DEG2RAD(68.0f);
+        float top = tanf(fov * 0.5f) * 0.2f;
+        float right = top * aspect;
+        glFrustum(-right, right, -top, top, 0.2f, 140.0f);
+
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
+        glRotatef(-player.pitch, 1.0f, 0.0f, 0.0f);
+        glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
+        glTranslatef(-player.x, -player.y, -player.z);
 
-        int sc = 5, ox = 14, oy = 14;
-        draw_rect_2d(ox - 2, oy - 2, MAP_W * sc + 4, MAP_H * sc + 4, 0.05f, 0.07f, 0.10f, 0.8f);
-        for (int y = 0; y < MAP_H; y++) {
-            for (int x = 0; x < MAP_W; x++) {
-                int t = lvl.grid[y][x];
-                if (t == 1) draw_rect_2d(ox + x * sc, oy + y * sc, sc - 1, sc - 1, 0.45f, 0.50f, 0.56f, 1.0f);
-                else if (t == 2) draw_rect_2d(ox + x * sc, oy + y * sc, sc - 1, sc - 1, 0.85f, 0.65f, 0.18f, 1.0f);
-                else if (t == 3) draw_rect_2d(ox + x * sc, oy + y * sc, sc - 1, sc - 1, 0.25f, 0.95f, 0.48f, 1.0f);
-                else if (t == 5) draw_rect_2d(ox + x * sc, oy + y * sc, sc - 1, sc - 1, 0.78f, 0.62f, 0.36f, 1.0f);
-            }
-        }
-        draw_rect_2d(ox + px * sc - 2, oy + py * sc - 2, 5, 5, 0.25f, 0.95f, 0.60f, 1.0f);
+        draw_ground();
+        draw_trees();
+        draw_targets();
+        draw_hud();
 
-        if (!zooming) {
-            float gx = SCREEN_W * 0.5f + 120.0f;
-            float gy = SCREEN_H - 170.0f + (shoot_timer ? -18.0f : 0.0f);
-            draw_rect_2d(gx + 16, gy + 20, 34, 105, 0.18f, 0.21f, 0.25f, 1.0f);
-            draw_rect_2d(gx + 22, gy - 32, 22, 55, weapon == 1 ? 0.10f : 0.35f, 0.12f, 0.24f, 1.0f);
-            if (shoot_timer) draw_rect_2d(gx + 8, gy - 95, 50, 36, 1.0f, 0.85f, 0.25f, 0.95f);
-        } else {
-            float cx = SCREEN_W * 0.5f, cy = (SCREEN_H - 44) * 0.5f;
-            draw_rect_2d(0, 0, SCREEN_W, 34, 0.02f, 0.03f, 0.04f, 0.95f);
-            draw_rect_2d(0, SCREEN_H - 78, SCREEN_W, 34, 0.02f, 0.03f, 0.04f, 0.95f);
-            draw_rect_2d(0, 0, 180, SCREEN_H, 0.02f, 0.03f, 0.04f, 0.95f);
-            draw_rect_2d(SCREEN_W - 180, 0, 180, SCREEN_H, 0.02f, 0.03f, 0.04f, 0.95f);
-            draw_rect_2d(cx - 150, cy - 1, 300, 2, 0.25f, 0.95f, 0.60f, 0.9f);
-            draw_rect_2d(cx - 1, cy - 150, 2, 300, 0.25f, 0.95f, 0.60f, 0.9f);
-        }
-
-        float cx = SCREEN_W * 0.5f, cy = (SCREEN_H - 44) * 0.5f;
-        float cr = hit_marker ? 1.0f : 0.25f, cg = hit_marker ? 0.25f : 0.95f, cb = hit_marker ? 0.25f : 0.60f;
-        draw_rect_2d(cx - 10, cy - 1, 8, 2, cr, cg, cb, 1.0f);
-        draw_rect_2d(cx + 3, cy - 1, 8, 2, cr, cg, cb, 1.0f);
-        draw_rect_2d(cx - 1, cy - 10, 2, 8, cr, cg, cb, 1.0f);
-        draw_rect_2d(cx - 1, cy + 3, 2, 8, cr, cg, cb, 1.0f);
-
-        float bar_y = SCREEN_H - 44.0f;
-        draw_rect_2d(0, bar_y, SCREEN_W, 44, 0.04f, 0.06f, 0.08f, 0.95f);
-        draw_rect_2d(18, bar_y + 12, 180, 20, 0.14f, 0.17f, 0.20f, 1.0f);
-        draw_rect_2d(18, bar_y + 12, (hp * 180.0f) / 100.0f, 20, 0.16f, 0.78f, 0.42f, 1.0f);
-        draw_rect_2d(SCREEN_W * 0.5f - 60, bar_y + 14, 120, 16, weapon == 1 ? 0.22f : 0.88f, 0.70f, 0.25f, 1.0f);
-        int max_a = (weapon == 1) ? 12 : 30;
-        draw_rect_2d(SCREEN_W - 198, bar_y + 12, 180, 20, 0.14f, 0.17f, 0.20f, 1.0f);
-        draw_rect_2d(SCREEN_W - 198, bar_y + 12, (ammo * 180.0f) / max_a, 20, 0.95f, 0.72f, 0.28f, 1.0f);
-
-        glEnable(GL_DEPTH_TEST);
         vglSwapBuffers(GL_FALSE);
+        prev_pad = pad;
     }
 
+    vglEnd();
+    sceKernelExitProcess(0);
     return 0;
 }
