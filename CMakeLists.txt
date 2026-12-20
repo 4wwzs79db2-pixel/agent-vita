@@ -8,7 +8,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   endif()
 endif()
 
-project(agent_vita)
+project(agent_vita C CXX)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "Agent Vita")
@@ -16,21 +16,17 @@ set(VITA_TITLEID  "AGVT00001")
 set(VITA_VERSION  "03.00")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall -Wno-unused-function -Wno-misleading-indentation")
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-T,${VITASDK}/arm-vita-eabi/lib/ldscripts/vita.x -Wl,--no-warn-rwx-segments")
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-z,max-page-size=4096 -Wl,--no-warn-rwx-segments")
 
 add_executable(${PROJECT_NAME}
   main.c
 )
 
-set(VITA_LIB_DIR "${VITASDK}/arm-vita-eabi/lib")
-file(GLOB SHARK_LIBS "${VITASDK}/arm-vita-eabi/lib/lib*shark*.a")
-file(GLOB SHACC_LIBS "${VITA_LIB_DIR}/lib*Shacc*.a" "${VITA_LIB_DIR}/lib*shacc*.a")
-
 target_link_libraries(${PROJECT_NAME}
   -Wl,--start-group
   vitaGL
-  ${SHARK_LIBS}
-  ${SHACC_LIBS}
+  vitashark
+  SceShaccCg_stub
   mathneon
   taihen_stub
   SceKernelDmacMgr_stub
