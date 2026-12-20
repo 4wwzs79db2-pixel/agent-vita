@@ -17,7 +17,6 @@ jobs:
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          find /usr/local/vitasdk -maxdepth 3 -name "*vitaGL*" 2>/dev/null || true
           if [ ! -f "$VITASDK/arm-vita-eabi/lib/libvitaGL.a" ]; then
             apt-get update && apt-get install -y --no-install-recommends wget ca-certificates git make cmake pkg-config python3
             git clone --depth 1 https://github.com/vitasdk/vdpm.git /tmp/vdpm
@@ -29,6 +28,7 @@ jobs:
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
+          rm -rf build agent_vita.vpk
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
