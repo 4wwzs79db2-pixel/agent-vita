@@ -18,8 +18,6 @@ int main(int argc, char *argv[]) {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     vglInitExtended(0, SCREEN_W, SCREEN_H, 0x400000, SCE_GXM_MULTISAMPLE_NONE);
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
     glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
 
     float yaw = 0.0f;
@@ -32,7 +30,7 @@ int main(int argc, char *argv[]) {
         if (fabsf(rx) > 0.16f) yaw -= rx * 2.0f;
 
         glViewport(0, 0, SCREEN_W, SCREEN_H);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT);
 
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
