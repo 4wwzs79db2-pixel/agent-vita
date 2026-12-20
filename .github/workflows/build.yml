@@ -32,6 +32,7 @@ jobs:
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
+          arm-vita-eabi-readelf -l -S agent_vita || true
           cp agent_vita.vpk ../
 
       - name: Upload VPK artifact
