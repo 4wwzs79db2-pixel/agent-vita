@@ -31,16 +31,29 @@ typedef struct {
 
 typedef struct {
     float x, y, z;
+    float vel_y;
+    float eye_height;
     float yaw;
     float pitch;
     float muzzle_flash;
+    float action_flash;
+    bool grounded;
+    bool crouching;
+    bool zoomed;
     int score;
     int shots;
 } Player;
 
+typedef struct {
+    float x, y, z;
+    float radius;
+    bool active;
+} ConsoleNode;
+
 static Tree trees[NUM_TREES];
 static Target targets[NUM_TARGETS];
 static Player player;
+static ConsoleNode console_node;
 
 static float vert_buf[MAX_VERTS * 3];
 static float color_buf[MAX_VERTS * 3];
@@ -132,8 +145,19 @@ static float deadzone(int v) {
 static void init_world(void) {
     memset(&player, 0, sizeof(player));
     player.x = 0.0f;
-    player.y = 2.0f;
+    player.eye_height = 2.0f;
+    player.y = player.eye_height;
+    player.vel_y = 0.0f;
     player.z = 26.0f;
+    player.grounded = true;
+    player.crouching = false;
+    player.zoomed = false;
+
+    console_node.x = 0.0f;
+    console_node.y = 1.0f;
+    console_node.z = 14.0f;
+    console_node.radius = 5.5f;
+    console_node.active = false;
 
     unsigned int seed = 1337u;
     for (int i = 0; i < NUM_TREES; i++) {
@@ -144,6 +168,9 @@ static void init_world(void) {
 
         if (fabsf(rx - player.x) < 6.0f && fabsf(rz - player.z) < 6.0f) {
             rx += (rx >= 0.0f) ? 8.0f : -8.0f;
+        }
+        if (fabsf(rx - console_node.x) < 4.0f && fabsf(rz - console_node.z) < 4.0f) {
+            rx += (rx >= 0.0f) ? 6.0f : -6.0f;
         }
 
         trees[i].x = rx;
@@ -226,6 +253,19 @@ static void draw_trees(void) {
     mesh_flush();
 }
 
+static void draw_console_node(void) {
+    mesh_reset();
+    // Sokkel
+    push_box(console_node.x, 0.5f, console_node.z, 1.4f, 1.0f, 1.4f, 0.28f, 0.30f, 0.36f);
+    // Status-krystal (blå/cyan når aktiv, rød/orange når inaktiv)
+    if (console_node.active) {
+        push_box(console_node.x, 1.65f, console_node.z, 0.85f, 0.85f, 0.85f, 0.15f, 0.90f, 0.95f);
+    } else {
+        push_box(console_node.x, 1.65f, console_node.z, 0.85f, 0.85f, 0.85f, 0.90f, 0.35f, 0.18f);
+    }
+    mesh_flush();
+}
+
 static void draw_targets(void) {
     mesh_reset();
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -289,6 +329,23 @@ static void fire_weapon(void) {
     }
 }
 
+static void activate_nearby(void) {
+    float dx = player.x - console_node.x;
+    float dz = player.z - console_node.z;
+    float dist = sqrtf(dx * dx + dz * dz);
+
+    if (dist <= console_node.radius) {
+        console_node.active = !console_node.active;
+        player.action_flash = 0.35f;
+        if (console_node.active) {
+            for (int i = 0; i < NUM_TARGETS; i++) {
+                targets[i].hit = false;
+                targets[i].hit_timer = 0.0f;
+            }
+        }
+    }
+}
+
 static void push_rect_2d(float x0, float y0, float x1, float y1, float r, float g, float b) {
     push_vertex(x0, y0, 0.0f, r, g, b);
     push_vertex(x1, y0, 0.0f, r, g, b);
@@ -312,11 +369,22 @@ static void draw_hud(void) {
     float cy = SCREEN_H * 0.5f;
 
     mesh_reset();
+
+    // Zoom-ramme når L holdes inde
+    if (player.zoomed) {
+        push_rect_2d(0, 0, SCREEN_W, 18, 0.05f, 0.08f, 0.12f);
+        push_rect_2d(0, SCREEN_H - 18, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
+        push_rect_2d(0, 0, 28, SCREEN_H, 0.05f, 0.08f, 0.12f);
+        push_rect_2d(SCREEN_W - 28, 0, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
+    }
+
     // Sigtekorn
-    push_rect_2d(cx - 14, cy - 1.5f, cx - 4, cy + 1.5f, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx + 4,  cy - 1.5f, cx + 14, cy + 1.5f, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx - 1.5f, cy - 14, cx + 1.5f, cy - 4, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx - 1.5f, cy + 4,  cx + 1.5f, cy + 14, 1.0f, 0.92f, 0.25f);
+    float gap = player.zoomed ? 2.5f : 4.0f;
+    float len = player.zoomed ? 18.0f : 14.0f;
+    push_rect_2d(cx - len, cy - 1.5f, cx - gap, cy + 1.5f, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx + gap,  cy - 1.5f, cx + len, cy + 1.5f, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx - 1.5f, cy - len, cx + 1.5f, cy - gap, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx - 1.5f, cy + gap,  cx + 1.5f, cy + len, 1.0f, 0.92f, 0.25f);
 
     // Mundingsglimt
     if (player.muzzle_flash > 0.0f) {
@@ -330,6 +398,19 @@ static void draw_hud(void) {
     if (bar_w > 200.0f) bar_w = 200.0f;
     push_rect_2d(18, 18, 222, 34, 0.15f, 0.15f, 0.18f);
     push_rect_2d(20, 20, 20 + bar_w, 32, 0.20f, 0.85f, 0.35f);
+
+    // Status-indikatorer: Duk (gul), Aktiver-flash (cyan), Zoom (blå)
+    if (player.crouching) {
+        push_rect_2d(18, 44, 78, 56, 0.95f, 0.75f, 0.18f);
+    }
+    if (player.action_flash > 0.0f) {
+        push_rect_2d(86, 44, 156, 56, 0.15f, 0.90f, 0.95f);
+    } else if (console_node.active) {
+        push_rect_2d(86, 44, 126, 56, 0.15f, 0.72f, 0.82f);
+    }
+    if (player.zoomed) {
+        push_rect_2d(164, 44, 222, 56, 0.30f, 0.65f, 1.0f);
+    }
 
     mesh_flush();
     glEnable(GL_DEPTH_TEST);
@@ -351,6 +432,7 @@ int main(int argc, char *argv[]) {
     SceCtrlData pad, prev_pad;
     memset(&prev_pad, 0, sizeof(prev_pad));
     float fire_cooldown = 0.0f;
+    float current_fov = 68.0f;
 
     while (1) {
         sceCtrlPeekBufferPositive(0, &pad, 1);
@@ -358,18 +440,42 @@ int main(int argc, char *argv[]) {
         const float dt = 1.0f / 60.0f;
         if (fire_cooldown > 0.0f) fire_cooldown -= dt;
         if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
+        if (player.action_flash > 0.0f) player.action_flash -= dt;
 
         if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
             init_world();
         }
+
+        // Trekant: skift duk-tilstand
+        if ((pad.buttons & SCE_CTRL_TRIANGLE) && !(prev_pad.buttons & SCE_CTRL_TRIANGLE)) {
+            player.crouching = !player.crouching;
+        }
+
+        // Cirkel: aktiver stand i nærheden
+        if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
+            activate_nearby();
+        }
+
+        // Kryds: hop når man står på jorden
+        if ((pad.buttons & SCE_CTRL_CROSS) && !(prev_pad.buttons & SCE_CTRL_CROSS) && player.grounded) {
+            player.vel_y = 8.2f;
+            player.grounded = false;
+            player.crouching = false;
+        }
+
+        // L: zoom ind (hold inde)
+        player.zoomed = (pad.buttons & SCE_CTRL_LTRIGGER) != 0;
+        float target_fov = player.zoomed ? 34.0f : 68.0f;
+        current_fov += (target_fov - current_fov) * 0.25f;
 
         float lx = deadzone(pad.lx);
         float ly = deadzone(pad.ly);
         float rx = deadzone(pad.rx);
         float ry = deadzone(pad.ry);
 
-        player.yaw   -= rx * 135.0f * dt;
-        player.pitch -= ry * 85.0f * dt;
+        float look_scale = player.zoomed ? 0.55f : 1.0f;
+        player.yaw   -= rx * 135.0f * look_scale * dt;
+        player.pitch -= ry * 85.0f * look_scale * dt;
         if (player.pitch > 55.0f)  player.pitch = 55.0f;
         if (player.pitch < -55.0f) player.pitch = -55.0f;
 
@@ -379,17 +485,29 @@ int main(int argc, char *argv[]) {
         float right_x = cosf(yaw_r);
         float right_z = -sinf(yaw_r);
 
-        float move_speed = 13.0f * dt;
-        player.x += (fwd_x * (-ly) + right_x * lx) * move_speed;
-        player.z += (fwd_z * (-ly) + right_z * lx) * move_speed;
+        float move_speed = player.crouching ? 7.0f : 13.0f;
+        player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
+        player.z += (fwd_z * (-ly) + right_z * lx) * move_speed * dt;
 
         if (player.x < -46.0f) player.x = -46.0f;
         if (player.x >  46.0f) player.x =  46.0f;
         if (player.z < -56.0f) player.z = -56.0f;
         if (player.z >  46.0f) player.z =  46.0f;
 
-        bool fire_held = (pad.buttons & SCE_CTRL_RTRIGGER) || (pad.buttons & SCE_CTRL_CROSS);
-        if (fire_held && fire_cooldown <= 0.0f) {
+        // Tyngdekraft og blød duk-højde
+        float target_eye = player.crouching ? 1.05f : 2.0f;
+        player.eye_height += (target_eye - player.eye_height) * 0.22f;
+
+        player.vel_y -= 22.0f * dt;
+        player.y += player.vel_y * dt;
+        if (player.y <= player.eye_height) {
+            player.y = player.eye_height;
+            player.vel_y = 0.0f;
+            player.grounded = true;
+        }
+
+        // Skyd med R
+        if ((pad.buttons & SCE_CTRL_RTRIGGER) && fire_cooldown <= 0.0f) {
             fire_weapon();
             fire_cooldown = 0.22f;
         }
@@ -409,7 +527,7 @@ int main(int argc, char *argv[]) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         float aspect = (float)SCREEN_W / (float)SCREEN_H;
-        float fov = DEG2RAD(68.0f);
+        float fov = DEG2RAD(current_fov);
         float top = tanf(fov * 0.5f) * 0.2f;
         float right = top * aspect;
         glFrustum(-right, right, -top, top, 0.2f, 140.0f);
@@ -422,6 +540,7 @@ int main(int argc, char *argv[]) {
 
         draw_ground();
         draw_trees();
+        draw_console_node();
         draw_targets();
         draw_hud();
 
