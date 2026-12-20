@@ -17,16 +17,12 @@ jobs:
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          ls -la "$VITASDK/bin" || true
-          if command -v vita-pacman >/dev/null 2>&1; then
-            vita-pacman -Sy --noconfirm
-            vita-pacman -S --noconfirm --needed vitagl-headers vitagl-libs mathneon taihen-dev
-          else
-            apt-get update && apt-get install -y --no-install-recommends wget ca-certificates git make cmake pkg-config
-            wget -q https://github.com/vitasdk/vdpm/raw/master/bootstrap-vitasdk.sh
-            chmod +x bootstrap-vitasdk.sh
-            ./bootstrap-vitasdk.sh
-            yes | vdpm vitaGL
+          find /usr/local/vitasdk -maxdepth 3 -name "*vitaGL*" 2>/dev/null || true
+          if [ ! -f "$VITASDK/arm-vita-eabi/lib/libvitaGL.a" ]; then
+            apt-get update && apt-get install -y --no-install-recommends wget ca-certificates git make cmake pkg-config python3
+            git clone --depth 1 https://github.com/vitasdk/vdpm.git /tmp/vdpm
+            cd /tmp/vdpm
+            yes | ./vdpm vitaGL
           fi
 
       - name: Build VPK
