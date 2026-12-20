@@ -16,7 +16,7 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define NUM_BARRELS 10
 #define NUM_PILLARS 6
 #define NUM_GUARDS 4
-##define MAX_VERTS 4096
+#define MAX_VERTS 4096
 
 typedef enum {
     WEAPON_PPK = 0,
@@ -66,7 +66,7 @@ typedef struct {
     float x, y, z;
     float radius;
     bool open;
-    float open_amount; // 0.0 = lukket, 1.0 = åben
+    float open_amount;
 } GateConsole;
 
 static Barrel barrels[NUM_BARRELS];
@@ -208,6 +208,21 @@ static float deadzone(int v) {
     return f;
 }
 
+static void set_guard(int idx, float x, float y, float z, float span, float phase, float cd) {
+    guards[idx].x = x;
+    guards[idx].y = y;
+    guards[idx].z = z;
+    guards[idx].base_x = x;
+    guards[idx].base_z = z;
+    guards[idx].patrol_span = span;
+    guards[idx].patrol_phase = phase;
+    guards[idx].yaw = 0.0f;
+    guards[idx].radius = 1.1f;
+    guards[idx].alive = true;
+    guards[idx].hit_flash = 0.0f;
+    guards[idx].shoot_cooldown = cd;
+}
+
 static void init_world(void) {
     memset(&player, 0, sizeof(player));
     player.x = 0.0f;
@@ -241,19 +256,15 @@ static void init_world(void) {
     };
     memcpy(pillars, p_init, sizeof(pillars));
 
-    Guard g_init[NUM_GUARDS] = {
-        {-5.0f, 2.0f, -5.0f, 2.0f, 5.5f, 0.0f, 0.0f, 1.1f, true, 0.0f, 1.2f},
-        { 6.0f, 2.0f, -10.0f, 6.0f, -10.0f, 6.0f, 1.7f, 1.1f, true, 0.0f, 1.6f},
-        {-9.0f, 2.0f, -24.0f, -9.0f, -24.0f, 5.0f, 3.1f, 1.1f, true, 0.0f, 1.4f},
-        { 2.0f, 2.0f, -35.0f, 2.0f, -35.0f, 7.0f, 4.6f, 1.1f, true, 0.0f, 1.0f}
-    };
-    memcpy(guards, g_init, sizeof(guards));
+    set_guard(0, -5.0f, 2.0f,  -5.0f, 5.5f, 0.0f, 1.2f);
+    set_guard(1,  6.0f, 2.0f, -10.0f, 6.0f, 1.7f, 1.6f);
+    set_guard(2, -9.0f, 2.0f, -24.0f, 5.0f, 3.1f, 1.4f);
+    set_guard(3,  2.0f, 2.0f, -35.0f, 7.0f, 4.6f, 1.0f);
 }
 
 static void draw_facility(void) {
     mesh_reset();
 
-    // Gulv (mørk beton med flise-mønster ala GoldenEye)
     const float tile = 4.0f;
     for (int gx = -12; gx < 12; gx++) {
         for (int gz = -14; gz < 12; gz++) {
@@ -262,56 +273,48 @@ static void draw_facility(void) {
             push_quad(x0, 0.0f, z0 + tile, x0 + tile, 0.0f, z0 + tile,
                       x0 + tile, 0.0f, z0, x0, 0.0f, z0,
                       shade * 0.92f, shade * 0.97f, shade * 1.02f);
-            if (vert_count > MAX_VERTS - 256) mesh_flush();
+            if (vert_count > MAX_VERTS - 128) mesh_flush();
         }
     }
 
-    // Ydre anlæg-vægge (venstre, højre, bag)
     push_box(-46.0f, 5.5f, -6.0f, 2.0f, 11.0f, 96.0f, 0.30f, 0.33f, 0.37f);
     push_box( 46.0f, 5.5f, -6.0f, 2.0f, 11.0f, 96.0f, 0.30f, 0.33f, 0.37f);
     push_box(  0.0f, 5.5f, -54.0f, 94.0f, 11.0f, 2.0f, 0.28f, 0.31f, 0.35f);
     push_box(  0.0f, 5.5f,  42.0f, 94.0f, 11.0f, 2.0f, 0.28f, 0.31f, 0.35f);
 
-    // Bunker-mur ved z = 10 med port-åbning i midten (-5.5 til +5.5)
     push_box(-26.5f, 4.5f, 10.0f, 42.0f, 9.0f, 2.2f, 0.36f, 0.39f, 0.43f);
     push_box( 26.5f, 4.5f, 10.0f, 42.0f, 9.0f, 2.2f, 0.36f, 0.39f, 0.43f);
     push_box(  0.0f, 7.6f, 10.0f, 11.2f, 2.8f, 2.2f, 0.34f, 0.37f, 0.41f);
 
-    // Skydeport (glider op når console_node.open_amount stiger)
     float gate_lift = console_node.open_amount * 6.4f;
     push_box(0.0f, 3.1f + gate_lift, 10.0f, 10.8f, 6.2f, 0.8f, 0.24f, 0.29f, 0.35f);
-    // Advarselsstribe på porten
     push_box(0.0f, 1.0f + gate_lift, 10.45f, 9.6f, 0.55f, 0.12f,
              console_node.open ? 0.15f : 0.92f,
              console_node.open ? 0.85f : 0.68f,
              console_node.open ? 0.45f : 0.12f);
 
-    // Dækning / mure inde i anlægget
     push_box(-9.0f, 1.1f, -2.0f, 7.5f, 2.2f, 1.2f, 0.42f, 0.45f, 0.49f);
     push_box( 9.5f, 1.1f, -18.0f, 8.0f, 2.2f, 1.2f, 0.42f, 0.45f, 0.49f);
     push_box( 0.0f, 1.2f, -29.0f, 10.0f, 2.4f, 1.4f, 0.39f, 0.42f, 0.46f);
 
-    // Rundede søjler
     for (int i = 0; i < NUM_PILLARS; i++) {
         const Pillar *p = &pillars[i];
-        push_cylinder_y(p->x, 0.0f, p->height, p->z, p->radius, 12, 0.44f, 0.47f, 0.52f);
-        if (vert_count > MAX_VERTS - 512) mesh_flush();
+        push_cylinder_y(p->x, 0.0f, p->height, p->z, p->radius, 10, 0.44f, 0.47f, 0.52f);
+        if (vert_count > MAX_VERTS - 256) mesh_flush();
     }
 
-    // Rundede tønder
     for (int i = 0; i < NUM_BARRELS; i++) {
         const Barrel *b = &barrels[i];
-        push_cylinder_y(b->x, 0.0f, b->height, b->z, b->radius, 12, 0.66f, 0.22f, 0.18f);
-        push_cylinder_y(b->x, b->height * 0.46f, b->height * 0.58f, b->z, b->radius * 1.04f, 12, 0.88f, 0.78f, 0.22f);
-        if (vert_count > MAX_VERTS - 512) mesh_flush();
+        push_cylinder_y(b->x, 0.0f, b->height, b->z, b->radius, 10, 0.66f, 0.22f, 0.18f);
+        push_cylinder_y(b->x, b->height * 0.46f, b->height * 0.58f, b->z, b->radius * 1.04f, 10, 0.88f, 0.78f, 0.22f);
+        if (vert_count > MAX_VERTS - 256) mesh_flush();
     }
 
-    // Konsol-stand (rundet sokkel + glødende kuppel)
-    push_cylinder_y(console_node.x, 0.0f, 1.15f, console_node.z, 0.95f, 12, 0.28f, 0.32f, 0.38f);
+    push_cylinder_y(console_node.x, 0.0f, 1.15f, console_node.z, 0.95f, 10, 0.28f, 0.32f, 0.38f);
     if (console_node.open) {
-        push_sphere_approx(console_node.x, 1.55f, console_node.z, 0.48f, 6, 10, 0.15f, 0.95f, 0.65f);
+        push_sphere_approx(console_node.x, 1.55f, console_node.z, 0.48f, 5, 8, 0.15f, 0.95f, 0.65f);
     } else {
-        push_sphere_approx(console_node.x, 1.55f, console_node.z, 0.48f, 6, 10, 0.95f, 0.42f, 0.15f);
+        push_sphere_approx(console_node.x, 1.55f, console_node.z, 0.48f, 5, 8, 0.95f, 0.42f, 0.15f);
     }
 
     mesh_flush();
@@ -327,14 +330,11 @@ static void draw_guards(void) {
         float gr = g->hit_flash > 0.0f ? 0.95f : 0.25f;
         float b = g->hit_flash > 0.0f ? 0.20f : 0.32f;
 
-        // Ben
         push_box(g->x - 0.24f, 0.55f, g->z, 0.36f, 1.1f, 0.36f, 0.16f, 0.18f, 0.22f);
         push_box(g->x + 0.24f, 0.55f, g->z, 0.36f, 1.1f, 0.36f, 0.16f, 0.18f, 0.22f);
-        // Torso
         push_box(g->x, 1.55f, g->z, 0.95f, 1.05f, 0.55f, r, gr, b);
-        // Rundet hoved/hjelm
-        push_sphere_approx(g->x, 2.38f, g->z, 0.42f, 6, 10, 0.78f, 0.62f, 0.50f);
-        push_sphere_approx(g->x, 2.52f, g->z, 0.45f, 5, 10, 0.14f, 0.16f, 0.20f);
+        push_sphere_approx(g->x, 2.38f, g->z, 0.42f, 5, 8, 0.78f, 0.62f, 0.50f);
+        push_sphere_approx(g->x, 2.52f, g->z, 0.45f, 4, 8, 0.14f, 0.16f, 0.20f);
     }
     mesh_flush();
 }
@@ -362,24 +362,21 @@ static void draw_viewmodel(void) {
     mesh_reset();
 
     if (player.weapon == WEAPON_PPK) {
-        // Walther PPK med lyddæmper (slank + tydelig cylinder foran)
         push_box(0.20f, bob_y - 0.05f, bob_z + 0.06f, 0.055f, 0.14f, 0.085f, 0.16f, 0.16f, 0.18f);
         push_box(0.20f, bob_y + 0.025f, bob_z, 0.062f, 0.062f, 0.24f, 0.24f, 0.26f, 0.30f);
-        // Lyddæmper
-        push_cylinder_z(0.20f, bob_y + 0.025f, bob_z - 0.12f, bob_z - 0.42f, 0.036f, 12,
+        push_cylinder_z(0.20f, bob_y + 0.025f, bob_z - 0.12f, bob_z - 0.42f, 0.036f, 10,
                         0.12f, 0.13f, 0.15f);
         if (player.muzzle_flash > 0.0f) {
-            push_sphere_approx(0.20f, bob_y + 0.025f, bob_z - 0.46f, 0.032f, 4, 8, 0.75f, 0.90f, 1.0f);
+            push_sphere_approx(0.20f, bob_y + 0.025f, bob_z - 0.46f, 0.032f, 4, 6, 0.75f, 0.90f, 1.0f);
         }
     } else {
-        // Maskinpistol (bredere krop, magasin under, dobbelt løb)
         push_box(0.21f, bob_y + 0.02f, bob_z, 0.115f, 0.095f, 0.32f, 0.20f, 0.22f, 0.24f);
         push_box(0.21f, bob_y - 0.09f, bob_z - 0.02f, 0.045f, 0.16f, 0.075f, 0.13f, 0.14f, 0.16f);
         push_box(0.21f, bob_y - 0.05f, bob_z + 0.10f, 0.065f, 0.13f, 0.085f, 0.32f, 0.24f, 0.16f);
         push_cylinder_z(0.185f, bob_y + 0.025f, bob_z - 0.16f, bob_z - 0.34f, 0.020f, 8, 0.36f, 0.38f, 0.40f);
         push_cylinder_z(0.235f, bob_y + 0.025f, bob_z - 0.16f, bob_z - 0.34f, 0.020f, 8, 0.36f, 0.38f, 0.40f);
         if (player.muzzle_flash > 0.0f) {
-            push_sphere_approx(0.21f, bob_y + 0.025f, bob_z - 0.40f, 0.075f, 4, 8, 1.0f, 0.72f, 0.18f);
+            push_sphere_approx(0.21f, bob_y + 0.025f, bob_z - 0.40f, 0.075f, 4, 6, 1.0f, 0.72f, 0.18f);
         }
     }
 
@@ -404,14 +401,12 @@ static void draw_hud(void) {
 
     mesh_reset();
 
-    // Skade-flash i kanterne
     if (player.damage_flash > 0.0f) {
         float s = player.damage_flash * 0.7f;
         push_rect_2d(0, 0, SCREEN_W, 24, s, 0.05f, 0.05f);
         push_rect_2d(0, SCREEN_H - 24, SCREEN_W, SCREEN_H, s, 0.05f, 0.05f);
     }
 
-    // Zoom-ramme
     if (player.zoomed) {
         push_rect_2d(0, 0, SCREEN_W, 18, 0.05f, 0.08f, 0.12f);
         push_rect_2d(0, SCREEN_H - 18, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
@@ -419,7 +414,6 @@ static void draw_hud(void) {
         push_rect_2d(SCREEN_W - 28, 0, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
     }
 
-    // Sigtekorn
     float gap = player.zoomed ? 2.5f : (player.weapon == WEAPON_PPK ? 4.0f : 7.5f);
     float len = gap + 10.0f;
     push_rect_2d(cx - len, cy - 1.5f, cx - gap, cy + 1.5f, 1.0f, 0.92f, 0.25f);
@@ -427,7 +421,6 @@ static void draw_hud(void) {
     push_rect_2d(cx - 1.5f, cy - len, cx + 1.5f, cy - gap, 1.0f, 0.92f, 0.25f);
     push_rect_2d(cx - 1.5f, cy + gap,  cx + 1.5f, cy + len, 1.0f, 0.92f, 0.25f);
 
-    // Hitmarker
     if (player.hit_marker > 0.0f) {
         push_rect_2d(cx - 12, cy - 12, cx - 5, cy - 5, 1.0f, 0.20f, 0.20f);
         push_rect_2d(cx + 5,  cy - 12, cx + 12, cy - 5, 1.0f, 0.20f, 0.20f);
@@ -435,19 +428,16 @@ static void draw_hud(void) {
         push_rect_2d(cx + 5,  cy + 5,  cx + 12, cy + 12, 1.0f, 0.20f, 0.20f);
     }
 
-    // HP-bjælke
     float hp_w = (player.hp / 100.0f) * 180.0f;
     push_rect_2d(18, 18, 202, 34, 0.14f, 0.16f, 0.20f);
     push_rect_2d(20, 20, 20 + hp_w, 32, 0.20f, 0.85f, 0.42f);
 
-    // Våben-indikator (blå = PPK m. lyddæmper, orange = Maskinpistol)
     if (player.weapon == WEAPON_PPK) {
         push_rect_2d(18, 42, 118, 56, 0.28f, 0.62f, 0.95f);
     } else {
         push_rect_2d(18, 42, 118, 56, 0.95f, 0.56f, 0.18f);
     }
 
-    // Status: Duk / Port åben / Zoom
     if (player.crouching) {
         push_rect_2d(126, 42, 174, 56, 0.95f, 0.78f, 0.20f);
     }
@@ -510,7 +500,6 @@ static void fire_weapon(void) {
 static bool blocked_by_world(float nx, float nz) {
     if (nx < -43.5f || nx > 43.5f || nz < -51.5f || nz > 39.5f) return true;
 
-    // Bunker-mur ved z = 10 (port mellem -5.2 og +5.2 er fri når den er åben)
     if (fabsf(nz - 10.0f) < 1.8f) {
         if (console_node.open_amount < 0.65f) {
             if (fabsf(nx) < 6.0f) return true;
@@ -569,7 +558,6 @@ int main(int argc, char *argv[]) {
             init_world();
         }
 
-        // Skift mellem Walther PPK m. lyddæmper og Maskinpistol (D-pad venstre/højre eller SELECT)
         if (((pad.buttons & SCE_CTRL_LEFT) && !(prev_pad.buttons & SCE_CTRL_LEFT)) ||
             ((pad.buttons & SCE_CTRL_RIGHT) && !(prev_pad.buttons & SCE_CTRL_RIGHT)) ||
             ((pad.buttons & SCE_CTRL_SELECT) && !(prev_pad.buttons & SCE_CTRL_SELECT))) {
@@ -577,12 +565,10 @@ int main(int argc, char *argv[]) {
             fire_cooldown = 0.12f;
         }
 
-        // Trekant: duk dig
         if ((pad.buttons & SCE_CTRL_TRIANGLE) && !(prev_pad.buttons & SCE_CTRL_TRIANGLE)) {
             player.crouching = !player.crouching;
         }
 
-        // Cirkel: aktiver bunker-port via konsollen
         if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
             float dx = player.x - console_node.x;
             float dz = player.z - console_node.z;
@@ -592,14 +578,12 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        // Kryds: hop
         if ((pad.buttons & SCE_CTRL_CROSS) && !(prev_pad.buttons & SCE_CTRL_CROSS) && player.grounded) {
             player.vel_y = 8.2f;
             player.grounded = false;
             player.crouching = false;
         }
 
-        // L: zoom ind
         player.zoomed = (pad.buttons & SCE_CTRL_LTRIGGER) != 0;
         float target_fov = player.zoomed ? 34.0f : 68.0f;
         current_fov += (target_fov - current_fov) * 0.25f;
@@ -637,17 +621,14 @@ int main(int argc, char *argv[]) {
             player.grounded = true;
         }
 
-        // Port-animation
         float target_open = console_node.open ? 1.0f : 0.0f;
         console_node.open_amount += (target_open - console_node.open_amount) * 0.08f;
 
-        // Skyd med R
         if ((pad.buttons & SCE_CTRL_RTRIGGER) && fire_cooldown <= 0.0f) {
             fire_weapon();
             fire_cooldown = (player.weapon == WEAPON_PPK) ? 0.26f : 0.11f;
         }
 
-        // Vagter (patrulje + let modangreb hvis man står i åbent syn)
         for (int i = 0; i < NUM_GUARDS; i++) {
             Guard *g = &guards[i];
             if (!g->alive) continue;
