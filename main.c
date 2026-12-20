@@ -1,6 +1,8 @@
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #include <vitaGL.h>
+#include <math.h>
+#include <stdbool.h>
 #include <string.h>
 
 int _newlib_heap_size_user = 64 * 1024 * 1024;
@@ -8,19 +10,330 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 
 #define SCREEN_W 960
 #define SCREEN_H 544
+#define DEG2RAD(x) ((x) * 0.017453292519943295f)
+#define NUM_TREES 28
+#define NUM_TARGETS 8
+#define MAX_VERTS 32768
 
-// Simpel vertex-array (ingen glBegin/glEnd immediate mode)
-static const float tri_verts[] = {
-    480.0f, 120.0f,
-    260.0f, 420.0f,
-    700.0f, 420.0f
-};
+typedef struct {
+    float x, z;
+    float radius;
+    float height;
+    int style;
+} Tree;
 
-static const float tri_colors[] = {
-    1.0f, 0.2f, 0.2f,
-    0.2f, 1.0f, 0.2f,
-    0.2f, 0.4f, 1.0f
-};
+typedef struct {
+    float x, y, z;
+    float radius;
+    bool hit;
+    float hit_timer;
+} Target;
+
+typedef struct {
+    float x, y, z;
+    float yaw;
+    float pitch;
+    float muzzle_flash;
+    int score;
+    int shots;
+} Player;
+
+static Tree trees[NUM_TREES];
+static Target targets[NUM_TARGETS];
+static Player player;
+
+static float vert_buf[MAX_VERTS * 3];
+static float color_buf[MAX_VERTS * 3];
+static int vert_count = 0;
+
+static void mesh_reset(void) {
+    vert_count = 0;
+}
+
+static void push_vertex(float x, float y, float z, float r, float g, float b) {
+    if (vert_count >= MAX_VERTS) return;
+    int i3 = vert_count * 3;
+    vert_buf[i3 + 0] = x;
+    vert_buf[i3 + 1] = y;
+    vert_buf[i3 + 2] = z;
+    color_buf[i3 + 0] = r;
+    color_buf[i3 + 1] = g;
+    color_buf[i3 + 2] = b;
+    vert_count++;
+}
+
+static void push_quad_3d(float x0, float y0, float z0,
+                         float x1, float y1, float z1,
+                         float x2, float y2, float z2,
+                         float x3, float y3, float z3,
+                         float r, float g, float b) {
+    push_vertex(x0, y0, z0, r, g, b);
+    push_vertex(x1, y1, z1, r, g, b);
+    push_vertex(x2, y2, z2, r, g, b);
+
+    push_vertex(x0, y0, z0, r, g, b);
+    push_vertex(x2, y2, z2, r, g, b);
+    push_vertex(x3, y3, z3, r, g, b);
+}
+
+static void push_box(float cx, float cy, float cz, float sx, float sy, float sz,
+                     float r, float g, float b) {
+    float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
+    push_quad_3d(cx - hx, cy - hy, cz + hz, cx + hx, cy - hy, cz + hz,
+                 cx + hx, cy + hy, cz + hz, cx - hx, cy + hy, cz + hz, r, g, b);
+    push_quad_3d(cx + hx, cy - hy, cz - hz, cx - hx, cy - hy, cz - hz,
+                 cx - hx, cy + hy, cz - hz, cx + hx, cy + hy, cz - hz, r * 0.85f, g * 0.85f, b * 0.85f);
+    push_quad_3d(cx - hx, cy - hy, cz - hz, cx - hx, cy - hy, cz + hz,
+                 cx - hx, cy + hy, cz + hz, cx - hx, cy + hy, cz - hz, r * 0.90f, g * 0.90f, b * 0.90f);
+    push_quad_3d(cx + hx, cy - hy, cz + hz, cx + hx, cy - hy, cz - hz,
+                 cx + hx, cy + hy, cz - hz, cx + hx, cy + hy, cz + hz, r * 0.90f, g * 0.90f, b * 0.90f);
+    push_quad_3d(cx - hx, cy + hy, cz + hz, cx + hx, cy + hy, cz + hz,
+                 cx + hx, cy + hy, cz - hz, cx - hx, cy + hy, cz - hz, r * 1.08f, g * 1.08f, b * 1.08f);
+    push_quad_3d(cx - hx, cy - hy, cz - hz, cx + hx, cy - hy, cz - hz,
+                 cx + hx, cy - hy, cz + hz, cx - hx, cy - hy, cz + hz, r * 0.70f, g * 0.70f, b * 0.70f);
+}
+
+static void push_cone_tier(float cx, float base_y, float cz, float radius, float height,
+                           float r, float g, float b) {
+    const int segs = 8;
+    for (int i = 0; i < segs; i++) {
+        float a0 = (2.0f * 3.14159265f * i) / segs;
+        float a1 = (2.0f * 3.14159265f * (i + 1)) / segs;
+        float x0 = cx + cosf(a0) * radius;
+        float z0 = cz + sinf(a0) * radius;
+        float x1 = cx + cosf(a1) * radius;
+        float z1 = cz + sinf(a1) * radius;
+
+        float shade = (i % 2 == 0) ? 1.0f : 0.86f;
+        push_vertex(cx, base_y + height, cz, r * shade, g * shade, b * shade);
+        push_vertex(x0, base_y, z0, r * shade, g * shade, b * shade);
+        push_vertex(x1, base_y, z1, r * shade, g * shade, b * shade);
+    }
+}
+
+static void mesh_flush(void) {
+    if (vert_count <= 0) return;
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, vert_buf);
+    glColorPointer(3, GL_FLOAT, 0, color_buf);
+    glDrawArrays(GL_TRIANGLES, 0, vert_count);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    mesh_reset();
+}
+
+static float deadzone(int v) {
+    float f = (v - 128) / 128.0f;
+    if (fabsf(f) < 0.16f) return 0.0f;
+    return f;
+}
+
+static void init_world(void) {
+    memset(&player, 0, sizeof(player));
+    player.x = 0.0f;
+    player.y = 2.0f;
+    player.z = 26.0f;
+
+    unsigned int seed = 1337u;
+    for (int i = 0; i < NUM_TREES; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        float rx = ((seed & 0xFFFF) / 65535.0f) * 86.0f - 43.0f;
+        seed = seed * 1664525u + 1013904223u;
+        float rz = ((seed & 0xFFFF) / 65535.0f) * 86.0f - 52.0f;
+
+        if (fabsf(rx - player.x) < 6.0f && fabsf(rz - player.z) < 6.0f) {
+            rx += (rx >= 0.0f) ? 8.0f : -8.0f;
+        }
+
+        trees[i].x = rx;
+        trees[i].z = rz;
+        trees[i].style = i % 3;
+        trees[i].radius = 0.55f + (i % 4) * 0.16f;
+        trees[i].height = 6.5f + (i % 5) * 1.3f;
+    }
+
+    float target_coords[NUM_TARGETS][3] = {
+        {-12.0f, 2.2f,   6.0f},
+        {  0.0f, 2.5f,   2.0f},
+        { 13.0f, 2.2f,   5.0f},
+        {-20.0f, 3.0f, -12.0f},
+        { -6.0f, 2.0f, -18.0f},
+        {  8.0f, 3.2f, -22.0f},
+        { 22.0f, 2.4f, -14.0f},
+        {  0.0f, 4.0f, -36.0f},
+    };
+
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        targets[i].x = target_coords[i][0];
+        targets[i].y = target_coords[i][1];
+        targets[i].z = target_coords[i][2];
+        targets[i].radius = 1.35f;
+        targets[i].hit = false;
+        targets[i].hit_timer = 0.0f;
+    }
+}
+
+static void draw_ground(void) {
+    const float tile = 4.0f;
+    const int half_tiles = 12;
+
+    mesh_reset();
+    for (int gx = -half_tiles; gx < half_tiles; gx++) {
+        for (int gz = -half_tiles; gz < half_tiles; gz++) {
+            float x0 = gx * tile;
+            float z0 = gz * tile;
+            float x1 = x0 + tile;
+            float z1 = z0 + tile;
+
+            int parity = (gx + gz) & 1;
+            float g = parity ? 0.23f : 0.18f;
+            push_quad_3d(x0, 0.0f, z1, x1, 0.0f, z1, x1, 0.0f, z0, x0, 0.0f, z0,
+                         0.11f, g, 0.09f);
+            if (vert_count > MAX_VERTS - 128) {
+                mesh_flush();
+            }
+        }
+    }
+    mesh_flush();
+}
+
+static void draw_trees(void) {
+    mesh_reset();
+    for (int i = 0; i < NUM_TREES; i++) {
+        const Tree *t = &trees[i];
+        float trunk_h = t->height * 0.42f;
+        push_box(t->x, trunk_h * 0.5f, t->z, t->radius, trunk_h, t->radius,
+                 0.36f, 0.22f, 0.12f);
+
+        if (t->style == 0) {
+            push_cone_tier(t->x, trunk_h * 0.85f, t->z, t->radius * 3.0f, t->height * 0.42f,
+                           0.08f, 0.34f, 0.14f);
+            push_cone_tier(t->x, trunk_h * 0.85f + t->height * 0.25f, t->z, t->radius * 2.1f, t->height * 0.36f,
+                           0.12f, 0.44f, 0.18f);
+        } else if (t->style == 1) {
+            push_box(t->x, trunk_h + t->height * 0.22f, t->z, t->radius * 4.2f, t->height * 0.34f, t->radius * 4.2f,
+                     0.14f, 0.42f, 0.16f);
+        } else {
+            push_cone_tier(t->x, trunk_h * 0.8f, t->z, t->radius * 1.9f, t->height * 0.65f,
+                           0.06f, 0.28f, 0.16f);
+        }
+
+        if (vert_count > MAX_VERTS - 512) {
+            mesh_flush();
+        }
+    }
+    mesh_flush();
+}
+
+static void draw_targets(void) {
+    mesh_reset();
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        const Target *tg = &targets[i];
+        push_box(tg->x, tg->y * 0.5f, tg->z, 0.25f, tg->y, 0.25f, 0.45f, 0.45f, 0.50f);
+
+        float sz = tg->radius * 1.6f;
+        if (tg->hit) {
+            push_box(tg->x, tg->y, tg->z, sz, sz, 0.35f, 0.95f, 0.80f, 0.15f);
+        } else {
+            push_box(tg->x, tg->y, tg->z, sz, sz, 0.45f, 0.85f, 0.16f, 0.16f);
+            push_box(tg->x, tg->y, tg->z + 0.06f, sz * 0.45f, sz * 0.45f, 0.48f, 0.96f, 0.96f, 0.92f);
+        }
+    }
+    mesh_flush();
+}
+
+static void fire_weapon(void) {
+    player.shots++;
+    player.muzzle_flash = 0.08f;
+
+    float yaw_r = DEG2RAD(player.yaw);
+    float pitch_r = DEG2RAD(player.pitch);
+    float dir_x = -sinf(yaw_r) * cosf(pitch_r);
+    float dir_y = sinf(pitch_r);
+    float dir_z = -cosf(yaw_r) * cosf(pitch_r);
+
+    float best_t = 120.0f;
+    int best_idx = -1;
+
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        float oc_x = targets[i].x - player.x;
+        float oc_y = targets[i].y - player.y;
+        float oc_z = targets[i].z - player.z;
+
+        float proj = oc_x * dir_x + oc_y * dir_y + oc_z * dir_z;
+        if (proj < 0.0f || proj > best_t) continue;
+
+        float px = player.x + dir_x * proj;
+        float py = player.y + dir_y * proj;
+        float pz = player.z + dir_z * proj;
+
+        float dx = px - targets[i].x;
+        float dy = py - targets[i].y;
+        float dz = pz - targets[i].z;
+        float dist2 = dx * dx + dy * dy + dz * dz;
+
+        float hit_r = targets[i].radius * 1.15f;
+        if (dist2 <= hit_r * hit_r) {
+            best_t = proj;
+            best_idx = i;
+        }
+    }
+
+    if (best_idx >= 0) {
+        if (!targets[best_idx].hit) {
+            player.score += 100;
+        }
+        targets[best_idx].hit = true;
+        targets[best_idx].hit_timer = 3.5f;
+    }
+}
+
+static void push_rect_2d(float x0, float y0, float x1, float y1, float r, float g, float b) {
+    push_vertex(x0, y0, 0.0f, r, g, b);
+    push_vertex(x1, y0, 0.0f, r, g, b);
+    push_vertex(x1, y1, 0.0f, r, g, b);
+
+    push_vertex(x0, y0, 0.0f, r, g, b);
+    push_vertex(x1, y1, 0.0f, r, g, b);
+    push_vertex(x0, y1, 0.0f, r, g, b);
+}
+
+static void draw_hud(void) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+
+    float cx = SCREEN_W * 0.5f;
+    float cy = SCREEN_H * 0.5f;
+
+    mesh_reset();
+    // Sigtekorn
+    push_rect_2d(cx - 14, cy - 1.5f, cx - 4, cy + 1.5f, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx + 4,  cy - 1.5f, cx + 14, cy + 1.5f, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx - 1.5f, cy - 14, cx + 1.5f, cy - 4, 1.0f, 0.92f, 0.25f);
+    push_rect_2d(cx - 1.5f, cy + 4,  cx + 1.5f, cy + 14, 1.0f, 0.92f, 0.25f);
+
+    // Mundingsglimt
+    if (player.muzzle_flash > 0.0f) {
+        push_vertex(cx + 110, SCREEN_H - 95, 0.0f, 1.0f, 0.78f, 0.20f);
+        push_vertex(cx + 75,  SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
+        push_vertex(cx + 150, SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
+    }
+
+    // Score-bjælke
+    float bar_w = (player.score / 800.0f) * 200.0f;
+    if (bar_w > 200.0f) bar_w = 200.0f;
+    push_rect_2d(18, 18, 222, 34, 0.15f, 0.15f, 0.18f);
+    push_rect_2d(20, 20, 20 + bar_w, 32, 0.20f, 0.85f, 0.35f);
+
+    mesh_flush();
+    glEnable(GL_DEPTH_TEST);
+}
 
 int main(int argc, char *argv[]) {
     (void)argc;
@@ -29,30 +342,91 @@ int main(int argc, char *argv[]) {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     vglInitExtended(0, SCREEN_W, SCREEN_H, 0x200000, SCE_GXM_MULTISAMPLE_NONE);
 
-    glClearColor(0.10f, 0.20f, 0.30f, 1.0f);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
+
+    init_world();
+
+    SceCtrlData pad, prev_pad;
+    memset(&prev_pad, 0, sizeof(prev_pad));
+    float fire_cooldown = 0.0f;
 
     while (1) {
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+
+        const float dt = 1.0f / 60.0f;
+        if (fire_cooldown > 0.0f) fire_cooldown -= dt;
+        if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
+
+        if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
+            init_world();
+        }
+
+        float lx = deadzone(pad.lx);
+        float ly = deadzone(pad.ly);
+        float rx = deadzone(pad.rx);
+        float ry = deadzone(pad.ry);
+
+        player.yaw   -= rx * 135.0f * dt;
+        player.pitch -= ry * 85.0f * dt;
+        if (player.pitch > 55.0f)  player.pitch = 55.0f;
+        if (player.pitch < -55.0f) player.pitch = -55.0f;
+
+        float yaw_r = DEG2RAD(player.yaw);
+        float fwd_x = -sinf(yaw_r);
+        float fwd_z = -cosf(yaw_r);
+        float right_x = cosf(yaw_r);
+        float right_z = -sinf(yaw_r);
+
+        float move_speed = 13.0f * dt;
+        player.x += (fwd_x * (-ly) + right_x * lx) * move_speed;
+        player.z += (fwd_z * (-ly) + right_z * lx) * move_speed;
+
+        if (player.x < -46.0f) player.x = -46.0f;
+        if (player.x >  46.0f) player.x =  46.0f;
+        if (player.z < -56.0f) player.z = -56.0f;
+        if (player.z >  46.0f) player.z =  46.0f;
+
+        bool fire_held = (pad.buttons & SCE_CTRL_RTRIGGER) || (pad.buttons & SCE_CTRL_CROSS);
+        if (fire_held && fire_cooldown <= 0.0f) {
+            fire_weapon();
+            fire_cooldown = 0.22f;
+        }
+
+        for (int i = 0; i < NUM_TARGETS; i++) {
+            if (targets[i].hit) {
+                targets[i].hit_timer -= dt;
+                if (targets[i].hit_timer <= 0.0f) {
+                    targets[i].hit = false;
+                }
+            }
+        }
+
         glViewport(0, 0, SCREEN_W, SCREEN_H);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+        float aspect = (float)SCREEN_W / (float)SCREEN_H;
+        float fov = DEG2RAD(68.0f);
+        float top = tanf(fov * 0.5f) * 0.2f;
+        float right = top * aspect;
+        glFrustum(-right, right, -top, top, 0.2f, 140.0f);
 
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
+        glRotatef(-player.pitch, 1.0f, 0.0f, 0.0f);
+        glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
+        glTranslatef(-player.x, -player.y, -player.z);
 
-        glEnableClientState(GL_VERTEX_ARRAY);
-        glEnableClientState(GL_COLOR_ARRAY);
-
-        glVertexPointer(2, GL_FLOAT, 0, tri_verts);
-        glColorPointer(3, GL_FLOAT, 0, tri_colors);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-
-        glDisableClientState(GL_VERTEX_ARRAY);
-        glDisableClientState(GL_COLOR_ARRAY);
+        draw_ground();
+        draw_trees();
+        draw_targets();
+        draw_hud();
 
         vglSwapBuffers(GL_FALSE);
+        prev_pad = pad;
     }
 
     sceKernelExitProcess(0);
