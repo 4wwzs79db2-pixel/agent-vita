@@ -61,7 +61,6 @@ static void init_world(void) {
         seed = seed * 1664525u + 1013904223u;
         float rz = ((seed & 0xFFFF) / 65535.0f) * 90.0f - 55.0f;
 
-        // Hold startområdet omkring spilleren fri
         if (fabsf(rx - player.x) < 6.0f && fabsf(rz - player.z) < 6.0f) {
             rx += (rx >= 0.0f) ? 8.0f : -8.0f;
         }
@@ -74,14 +73,14 @@ static void init_world(void) {
     }
 
     float target_coords[NUM_TARGETS][3] = {
-        {-12.0f, 2.2f,  6.0f},
-        {  0.0f, 2.5f,  2.0f},
-        { 13.0f, 2.2f,  5.0f},
-        {-20.0f, 3.0f,-12.0f},
-        { -6.0f, 2.0f,-18.0f},
-        {  8.0f, 3.2f,-22.0f},
-        { 22.0f, 2.4f,-14.0f},
-        {  0.0f, 4.0f,-36.0f},
+        {-12.0f, 2.2f,   6.0f},
+        {  0.0f, 2.5f,   2.0f},
+        { 13.0f, 2.2f,   5.0f},
+        {-20.0f, 3.0f, -12.0f},
+        { -6.0f, 2.0f, -18.0f},
+        {  8.0f, 3.2f, -22.0f},
+        { 22.0f, 2.4f, -14.0f},
+        {  0.0f, 4.0f, -36.0f},
     };
 
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -99,21 +98,18 @@ static void draw_box(float cx, float cy, float cz, float sx, float sy, float sz,
     float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
     glColor3f(r, g, b);
     glBegin(GL_QUADS);
-        // Front / Back
         glVertex3f(cx - hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz + hz);
         glVertex3f(cx + hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz + hz);
 
         glVertex3f(cx + hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz - hz);
         glVertex3f(cx - hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz - hz);
 
-        // Left / Right
         glVertex3f(cx - hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz + hz);
         glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz - hz);
 
         glVertex3f(cx + hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz - hz);
         glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz + hz);
 
-        // Top / Bottom
         glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx + hx, cy + hy, cz + hz);
         glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx - hx, cy + hy, cz - hz);
 
@@ -176,15 +172,12 @@ static void draw_trees(void) {
         draw_box(t->x, trunk_h * 0.5f, t->z, t->radius, trunk_h, t->radius, 0.36f, 0.22f, 0.12f);
 
         if (t->style == 0) {
-            // Fyrretræ med to kegler
             draw_cone_tier(t->x, trunk_h * 0.85f, t->z, t->radius * 3.1f, t->height * 0.42f, 0.08f, 0.34f, 0.14f);
             draw_cone_tier(t->x, trunk_h * 0.85f + t->height * 0.25f, t->z, t->radius * 2.2f, t->height * 0.36f, 0.12f, 0.44f, 0.18f);
         } else if (t->style == 1) {
-            // Løvtræ med lagdelt krone
             draw_box(t->x, trunk_h + t->height * 0.22f, t->z, t->radius * 4.4f, t->height * 0.34f, t->radius * 4.4f, 0.14f, 0.42f, 0.16f);
             draw_box(t->x, trunk_h + t->height * 0.44f, t->z, t->radius * 2.8f, t->height * 0.22f, t->radius * 2.8f, 0.20f, 0.52f, 0.20f);
         } else {
-            // Høj slank cypres
             draw_cone_tier(t->x, trunk_h * 0.8f, t->z, t->radius * 2.0f, t->height * 0.65f, 0.06f, 0.28f, 0.16f);
         }
     }
@@ -193,10 +186,8 @@ static void draw_trees(void) {
 static void draw_targets(void) {
     for (int i = 0; i < NUM_TARGETS; i++) {
         const Target *tg = &targets[i];
-        // Stolpe
         draw_box(tg->x, tg->y * 0.5f, tg->z, 0.25f, tg->y, 0.25f, 0.45f, 0.45f, 0.50f);
 
-        // Skydemål (ydre rød ring + lys kerne, eller grå/gul når ramt)
         float sz = tg->radius * 1.6f;
         if (tg->hit) {
             draw_box(tg->x, tg->y, tg->z, sz, sz, 0.35f, 0.95f, 0.80f, 0.15f);
@@ -264,7 +255,6 @@ static void draw_hud(void) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_FOG);
 
-    // Sigtekorn i midten
     float cx = SCREEN_W * 0.5f;
     float cy = SCREEN_H * 0.5f;
     glColor3f(1.0f, 0.92f, 0.25f);
@@ -275,7 +265,6 @@ static void draw_hud(void) {
         glVertex2f(cx, cy + 4);  glVertex2f(cx, cy + 14);
     glEnd();
 
-    // Simpel skudglimt nederst til højre
     if (player.muzzle_flash > 0.0f) {
         glColor3f(1.0f, 0.78f, 0.20f);
         glBegin(GL_TRIANGLES);
@@ -285,7 +274,6 @@ static void draw_hud(void) {
         glEnd();
     }
 
-    // Score-bjælke øverst til venstre (100 point pr. ramt mål, op til 800)
     float bar_w = (player.score / 800.0f) * 200.0f;
     if (bar_w > 200.0f) bar_w = 200.0f;
     glColor3f(0.15f, 0.15f, 0.18f);
@@ -312,7 +300,6 @@ int main(int argc, char *argv[]) {
     glDepthFunc(GL_LEQUAL);
     glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
 
-    // Turok-inspireret horisont-tåge
     GLfloat fog_color[4] = {0.34f, 0.46f, 0.52f, 1.0f};
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE, GL_LINEAR);
@@ -333,12 +320,10 @@ int main(int argc, char *argv[]) {
         if (fire_cooldown > 0.0f) fire_cooldown -= dt;
         if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
 
-        // Nulstil mål med START
         if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
             init_world();
         }
 
-        // Twin-stick styring
         float lx = deadzone(pad.lx);
         float ly = deadzone(pad.ly);
         float rx = deadzone(pad.rx);
@@ -359,20 +344,17 @@ int main(int argc, char *argv[]) {
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed;
         player.z += (fwd_z * (-ly) + right_z * lx) * move_speed;
 
-        // Blød grænse så man ikke går ud i intetheden
         if (player.x < -46.0f) player.x = -46.0f;
         if (player.x >  46.0f) player.x =  46.0f;
         if (player.z < -56.0f) player.z = -56.0f;
         if (player.z >  46.0f) player.z =  46.0f;
 
-        // Skyd på R-trigger eller kryds
         bool fire_held = (pad.buttons & SCE_CTRL_RTRIGGER) || (pad.buttons & SCE_CTRL_CROSS);
         if (fire_held && fire_cooldown <= 0.0f) {
             fire_weapon();
             fire_cooldown = 0.22f;
         }
 
-        // Opdater ramte mål så de genopstår efter et par sekunder
         for (int i = 0; i < NUM_TARGETS; i++) {
             if (targets[i].hit) {
                 targets[i].hit_timer -= dt;
@@ -397,3 +379,17 @@ int main(int argc, char *argv[]) {
         glLoadIdentity();
         glRotatef(-player.pitch, 1.0f, 0.0f, 0.0f);
         glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
+        glTranslatef(-player.x, -player.y, -player.z);
+
+        draw_ground();
+        draw_trees();
+        draw_targets();
+        draw_hud();
+
+        vglSwapBuffers(GL_FALSE);
+        prev_pad = pad;
+    }
+
+    sceKernelExitProcess(0);
+    return 0;
+}
