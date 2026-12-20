@@ -1,4 +1,4 @@
-name: Build Agent Vita VPK (vitaGL)
+name: Build Vita VPK
 
 on:
   workflow_dispatch:
@@ -13,16 +13,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install vitaGL & dependencies
+      - name: Check toolchain versions
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
-          if [ ! -f "$VITASDK/arm-vita-eabi/lib/libvitaGL.a" ]; then
-            apt-get update && apt-get install -y --no-install-recommends wget ca-certificates git make cmake pkg-config python3
-            git clone --depth 1 https://github.com/vitasdk/vdpm.git /tmp/vdpm
-            cd /tmp/vdpm
-            yes | ./vdpm vitaGL
-          fi
+          vita-elf-create --version || true
+          arm-vita-eabi-ld --version | head -n 1
 
       - name: Build VPK
         run: |
@@ -32,11 +28,10 @@ jobs:
           mkdir -p build && cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
-          arm-vita-eabi-readelf -l -S agent_vita || true
           cp agent_vita.vpk ../
 
       - name: Upload VPK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: agent-vita-vpk
+          name: agent_vita-vpk
           path: agent_vita.vpk
