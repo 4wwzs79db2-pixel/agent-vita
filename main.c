@@ -306,7 +306,7 @@ int main(int argc, char *argv[]) {
     (void)argv;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1000000, SCE_GXM_MULTISAMPLING_4X);
+    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1000000, SCE_GXM_MULTISAMPLE_4X);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -397,18 +397,3 @@ int main(int argc, char *argv[]) {
         glLoadIdentity();
         glRotatef(-player.pitch, 1.0f, 0.0f, 0.0f);
         glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
-        glTranslatef(-player.x, -player.y, -player.z);
-
-        draw_ground();
-        draw_trees();
-        draw_targets();
-        draw_hud();
-
-        vglSwapBuffers(GL_FALSE);
-        prev_pad = pad;
-    }
-
-    vglEnd();
-    sceKernelExitProcess(0);
-    return 0;
-}
