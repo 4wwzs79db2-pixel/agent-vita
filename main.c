@@ -46,6 +46,20 @@ static float deadzone(int v) {
     return f;
 }
 
+static void emit_quad(float x0, float y0, float z0,
+                      float x1, float y1, float z1,
+                      float x2, float y2, float z2,
+                      float x3, float y3, float z3) {
+    glVertex3f(x0, y0, z0); glVertex3f(x1, y1, z1); glVertex3f(x2, y2, z2);
+    glVertex3f(x0, y0, z0); glVertex3f(x2, y2, z2); glVertex3f(x3, y3, z3);
+}
+
+static void emit_quad_2d(float x0, float y0, float x1, float y1,
+                         float x2, float y2, float x3, float y3) {
+    glVertex2f(x0, y0); glVertex2f(x1, y1); glVertex2f(x2, y2);
+    glVertex2f(x0, y0); glVertex2f(x2, y2); glVertex2f(x3, y3);
+}
+
 static void init_world(void) {
     memset(&player, 0, sizeof(player));
     player.x = 0.0f;
@@ -97,24 +111,25 @@ static void draw_box(float cx, float cy, float cz, float sx, float sy, float sz,
                      float r, float g, float b) {
     float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
     glColor3f(r, g, b);
-    glBegin(GL_QUADS);
-        glVertex3f(cx - hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz + hz);
-        glVertex3f(cx + hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz + hz);
-
-        glVertex3f(cx + hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz - hz);
-        glVertex3f(cx - hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz - hz);
-
-        glVertex3f(cx - hx, cy - hy, cz - hz); glVertex3f(cx - hx, cy - hy, cz + hz);
-        glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx - hx, cy + hy, cz - hz);
-
-        glVertex3f(cx + hx, cy - hy, cz + hz); glVertex3f(cx + hx, cy - hy, cz - hz);
-        glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx + hx, cy + hy, cz + hz);
-
-        glVertex3f(cx - hx, cy + hy, cz + hz); glVertex3f(cx + hx, cy + hy, cz + hz);
-        glVertex3f(cx + hx, cy + hy, cz - hz); glVertex3f(cx - hx, cy + hy, cz - hz);
-
-        glVertex3f(cx - hx, cy - hy, cz - hz); glVertex3f(cx + hx, cy - hy, cz - hz);
-        glVertex3f(cx + hx, cy - hy, cz + hz); glVertex3f(cx - hx, cy - hy, cz + hz);
+    glBegin(GL_TRIANGLES);
+        // Front
+        emit_quad(cx - hx, cy - hy, cz + hz, cx + hx, cy - hy, cz + hz,
+                  cx + hx, cy + hy, cz + hz, cx - hx, cy + hy, cz + hz);
+        // Back
+        emit_quad(cx + hx, cy - hy, cz - hz, cx - hx, cy - hy, cz - hz,
+                  cx - hx, cy + hy, cz - hz, cx + hx, cy + hy, cz - hz);
+        // Left
+        emit_quad(cx - hx, cy - hy, cz - hz, cx - hx, cy - hy, cz + hz,
+                  cx - hx, cy + hy, cz + hz, cx - hx, cy + hy, cz - hz);
+        // Right
+        emit_quad(cx + hx, cy - hy, cz + hz, cx + hx, cy - hy, cz - hz,
+                  cx + hx, cy + hy, cz - hz, cx + hx, cy + hy, cz + hz);
+        // Top
+        emit_quad(cx - hx, cy + hy, cz + hz, cx + hx, cy + hy, cz + hz,
+                  cx + hx, cy + hy, cz - hz, cx - hx, cy + hy, cz - hz);
+        // Bottom
+        emit_quad(cx - hx, cy - hy, cz - hz, cx + hx, cy - hy, cz - hz,
+                  cx + hx, cy - hy, cz + hz, cx - hx, cy - hy, cz + hz);
     glEnd();
 }
 
@@ -140,9 +155,9 @@ static void draw_cone_tier(float cx, float base_y, float cz, float radius, float
 
 static void draw_ground(void) {
     const float tile = 4.0f;
-    const int half_tiles = 24;
+    const int half_tiles = 20;
 
-    glBegin(GL_QUADS);
+    glBegin(GL_TRIANGLES);
     for (int gx = -half_tiles; gx < half_tiles; gx++) {
         for (int gz = -half_tiles; gz < half_tiles; gz++) {
             float x0 = gx * tile;
@@ -156,10 +171,7 @@ static void draw_ground(void) {
             float moss = (dist > 34.0f) ? -0.05f : 0.03f;
 
             glColor3f(0.11f + moss * 0.4f, shade + moss, 0.09f);
-            glVertex3f(x0, 0.0f, z1);
-            glVertex3f(x1, 0.0f, z1);
-            glVertex3f(x1, 0.0f, z0);
-            glVertex3f(x0, 0.0f, z0);
+            emit_quad(x0, 0.0f, z1, x1, 0.0f, z1, x1, 0.0f, z0, x0, 0.0f, z0);
         }
     }
     glEnd();
@@ -253,7 +265,6 @@ static void draw_hud(void) {
     glLoadIdentity();
 
     glDisable(GL_DEPTH_TEST);
-    glDisable(GL_FOG);
 
     float cx = SCREEN_W * 0.5f;
     float cy = SCREEN_H * 0.5f;
@@ -277,16 +288,15 @@ static void draw_hud(void) {
     float bar_w = (player.score / 800.0f) * 200.0f;
     if (bar_w > 200.0f) bar_w = 200.0f;
     glColor3f(0.15f, 0.15f, 0.18f);
-    glBegin(GL_QUADS);
-        glVertex2f(18, 18); glVertex2f(222, 18); glVertex2f(222, 34); glVertex2f(18, 34);
+    glBegin(GL_TRIANGLES);
+        emit_quad_2d(18, 18, 222, 18, 222, 34, 18, 34);
     glEnd();
     glColor3f(0.20f, 0.85f, 0.35f);
-    glBegin(GL_QUADS);
-        glVertex2f(20, 20); glVertex2f(20 + bar_w, 20); glVertex2f(20 + bar_w, 32); glVertex2f(20, 32);
+    glBegin(GL_TRIANGLES);
+        emit_quad_2d(20, 20, 20 + bar_w, 20, 20 + bar_w, 32, 20, 32);
     glEnd();
 
     glEnable(GL_DEPTH_TEST);
-    glEnable(GL_FOG);
 }
 
 int main(int argc, char *argv[]) {
@@ -294,18 +304,11 @@ int main(int argc, char *argv[]) {
     (void)argv;
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1000000, SCE_GXM_MULTISAMPLE_4X);
+    vglInitExtended(0, SCREEN_W, SCREEN_H, 0x1800000, SCE_GXM_MULTISAMPLE_NONE);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
-
-    GLfloat fog_color[4] = {0.34f, 0.46f, 0.52f, 1.0f};
-    glEnable(GL_FOG);
-    glFogi(GL_FOG_MODE, GL_LINEAR);
-    glFogfv(GL_FOG_COLOR, fog_color);
-    glFogf(GL_FOG_START, 24.0f);
-    glFogf(GL_FOG_END, 78.0f);
 
     init_world();
 
