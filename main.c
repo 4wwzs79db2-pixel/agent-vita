@@ -3,6 +3,7 @@
 #include <vitaGL.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 int _newlib_heap_size_user = 64 * 1024 * 1024;
@@ -75,8 +76,8 @@ static Guard guards[NUM_GUARDS];
 static Player player;
 static GateConsole console_node;
 
-static float vert_buf[MAX_VERTS * 3];
-static float color_buf[MAX_VERTS * 3];
+static float *vert_buf = NULL;
+static float *color_buf = NULL;
 static int vert_count = 0;
 
 static void mesh_reset(void) {
@@ -84,7 +85,7 @@ static void mesh_reset(void) {
 }
 
 static void push_vertex(float x, float y, float z, float r, float g, float b) {
-    if (vert_count >= MAX_VERTS) return;
+    if (!vert_buf || !color_buf || vert_count >= MAX_VERTS) return;
     int i3 = vert_count * 3;
     vert_buf[i3 + 0] = x;
     vert_buf[i3 + 1] = y;
@@ -191,7 +192,7 @@ static void push_sphere_approx(float cx, float cy, float cz, float radius, int r
 }
 
 static void mesh_flush(void) {
-    if (vert_count <= 0) return;
+    if (!vert_buf || !color_buf || vert_count <= 0) return;
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, vert_buf);
@@ -529,6 +530,13 @@ int main(int argc, char *argv[]) {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     vglInitExtended(0, SCREEN_W, SCREEN_H, 0x200000, SCE_GXM_MULTISAMPLE_NONE);
 
+    vert_buf  = (float *)malloc(sizeof(float) * MAX_VERTS * 3);
+    color_buf = (float *)malloc(sizeof(float) * MAX_VERTS * 3);
+    if (!vert_buf || !color_buf) {
+        sceKernelExitProcess(1);
+        return 1;
+    }
+
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glClearColor(0.24f, 0.31f, 0.38f, 1.0f);
@@ -678,6 +686,8 @@ int main(int argc, char *argv[]) {
         prev_pad = pad;
     }
 
+    free(vert_buf);
+    free(color_buf);
     sceKernelExitProcess(0);
     return 0;
 }
