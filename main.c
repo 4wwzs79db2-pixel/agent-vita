@@ -16,7 +16,7 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define NUM_BARRELS 10
 #define NUM_PILLARS 6
 #define NUM_GUARDS 4
-#define MAX_VERTS 16384
+##define MAX_VERTS 4096
 
 typedef enum {
     WEAPON_PPK = 0,
