@@ -27,6 +27,8 @@ target_link_libraries(${PROJECT_NAME}
   vitashark
   SceShaccCg_stub
   mathneon
+  taihen_stub
+  SceKernelDmacMgr_stub
   SceDisplay_stub
   SceCtrl_stub
   SceGxm_stub
