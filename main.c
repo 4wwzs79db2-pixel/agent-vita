@@ -23,6 +23,8 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define NUM_TARGETS 8
 #define MAX_VERTS 32768
 #define PLAYER_RADIUS 0.65f
+#define CONSOLE_RADIUS 0.95f
+#define TARGET_POST_RADIUS 0.35f
 
 typedef struct {
     float x, z;
@@ -151,27 +153,35 @@ static float deadzone(int v) {
     return f;
 }
 
-static void resolve_tree_collisions(void) {
-    /* 2 passes so sliding out of one trunk doesn't trap you inside a neighbor */
+static void push_out_circle(float ox, float oz, float obj_radius) {
+    float min_dist = PLAYER_RADIUS + obj_radius;
+    float dx = player.x - ox;
+    float dz = player.z - oz;
+    float dist2 = dx * dx + dz * dz;
+
+    if (dist2 < min_dist * min_dist) {
+        float dist = sqrtf(dist2);
+        if (dist > 0.0001f) {
+            float push = (min_dist - dist) / dist;
+            player.x += dx * push;
+            player.z += dz * push;
+        } else {
+            player.x += min_dist;
+        }
+    }
+}
+
+static void resolve_world_collisions(void) {
+    /* 2 passes so sliding out of one obstacle doesn't trap you inside another */
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < NUM_TREES; i++) {
-            float trunk_r = trees[i].radius * 0.52f;
-            float min_dist = PLAYER_RADIUS + trunk_r;
+            push_out_circle(trees[i].x, trees[i].z, trees[i].radius * 0.52f);
+        }
 
-            float dx = player.x - trees[i].x;
-            float dz = player.z - trees[i].z;
-            float dist2 = dx * dx + dz * dz;
+        push_out_circle(console_node.x, console_node.z, CONSOLE_RADIUS);
 
-            if (dist2 < min_dist * min_dist) {
-                float dist = sqrtf(dist2);
-                if (dist > 0.0001f) {
-                    float push = (min_dist - dist) / dist;
-                    player.x += dx * push;
-                    player.z += dz * push;
-                } else {
-                    player.x += min_dist;
-                }
-            }
+        for (int i = 0; i < NUM_TARGETS; i++) {
+            push_out_circle(targets[i].x, targets[i].z, TARGET_POST_RADIUS);
         }
     }
 }
@@ -512,7 +522,7 @@ int main(int argc, char *argv[]) {
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
         player.z += (fwd_z * (-ly) + right_z * lx) * move_speed * dt;
 
-        resolve_tree_collisions();
+        resolve_world_collisions();
 
         if (player.x < -46.0f) player.x = -46.0f;
         if (player.x >  46.0f) player.x =  46.0f;
