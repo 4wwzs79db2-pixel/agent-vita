@@ -5,6 +5,14 @@
 #include <stdbool.h>
 #include <string.h>
 
+__attribute__((weak)) int sceShaccCgExtEnableExtensions(void) {
+    return 0;
+}
+
+__attribute__((weak)) int sceShaccCgExtDisableExtensions(void) {
+    return 0;
+}
+
 int _newlib_heap_size_user = 64 * 1024 * 1024;
 unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 
@@ -255,9 +263,7 @@ static void draw_trees(void) {
 
 static void draw_console_node(void) {
     mesh_reset();
-    // Sokkel
     push_box(console_node.x, 0.5f, console_node.z, 1.4f, 1.0f, 1.4f, 0.28f, 0.30f, 0.36f);
-    // Status-krystal (blå/cyan når aktiv, rød/orange når inaktiv)
     if (console_node.active) {
         push_box(console_node.x, 1.65f, console_node.z, 0.85f, 0.85f, 0.85f, 0.15f, 0.90f, 0.95f);
     } else {
@@ -370,7 +376,6 @@ static void draw_hud(void) {
 
     mesh_reset();
 
-    // Zoom-ramme når L holdes inde
     if (player.zoomed) {
         push_rect_2d(0, 0, SCREEN_W, 18, 0.05f, 0.08f, 0.12f);
         push_rect_2d(0, SCREEN_H - 18, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
@@ -378,7 +383,6 @@ static void draw_hud(void) {
         push_rect_2d(SCREEN_W - 28, 0, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
     }
 
-    // Sigtekorn
     float gap = player.zoomed ? 2.5f : 4.0f;
     float len = player.zoomed ? 18.0f : 14.0f;
     push_rect_2d(cx - len, cy - 1.5f, cx - gap, cy + 1.5f, 1.0f, 0.92f, 0.25f);
@@ -386,20 +390,17 @@ static void draw_hud(void) {
     push_rect_2d(cx - 1.5f, cy - len, cx + 1.5f, cy - gap, 1.0f, 0.92f, 0.25f);
     push_rect_2d(cx - 1.5f, cy + gap,  cx + 1.5f, cy + len, 1.0f, 0.92f, 0.25f);
 
-    // Mundingsglimt
     if (player.muzzle_flash > 0.0f) {
         push_vertex(cx + 110, SCREEN_H - 95, 0.0f, 1.0f, 0.78f, 0.20f);
         push_vertex(cx + 75,  SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
         push_vertex(cx + 150, SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
     }
 
-    // Score-bjælke
     float bar_w = (player.score / 800.0f) * 200.0f;
     if (bar_w > 200.0f) bar_w = 200.0f;
     push_rect_2d(18, 18, 222, 34, 0.15f, 0.15f, 0.18f);
     push_rect_2d(20, 20, 20 + bar_w, 32, 0.20f, 0.85f, 0.35f);
 
-    // Status-indikatorer: Duk (gul), Aktiver-flash (cyan), Zoom (blå)
     if (player.crouching) {
         push_rect_2d(18, 44, 78, 56, 0.95f, 0.75f, 0.18f);
     }
@@ -446,24 +447,20 @@ int main(int argc, char *argv[]) {
             init_world();
         }
 
-        // Trekant: skift duk-tilstand
         if ((pad.buttons & SCE_CTRL_TRIANGLE) && !(prev_pad.buttons & SCE_CTRL_TRIANGLE)) {
             player.crouching = !player.crouching;
         }
 
-        // Cirkel: aktiver stand i nærheden
         if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
             activate_nearby();
         }
 
-        // Kryds: hop når man står på jorden
         if ((pad.buttons & SCE_CTRL_CROSS) && !(prev_pad.buttons & SCE_CTRL_CROSS) && player.grounded) {
             player.vel_y = 8.2f;
             player.grounded = false;
             player.crouching = false;
         }
 
-        // L: zoom ind (hold inde)
         player.zoomed = (pad.buttons & SCE_CTRL_LTRIGGER) != 0;
         float target_fov = player.zoomed ? 34.0f : 68.0f;
         current_fov += (target_fov - current_fov) * 0.25f;
@@ -494,7 +491,6 @@ int main(int argc, char *argv[]) {
         if (player.z < -56.0f) player.z = -56.0f;
         if (player.z >  46.0f) player.z =  46.0f;
 
-        // Tyngdekraft og blød duk-højde
         float target_eye = player.crouching ? 1.05f : 2.0f;
         player.eye_height += (target_eye - player.eye_height) * 0.22f;
 
@@ -506,7 +502,6 @@ int main(int argc, char *argv[]) {
             player.grounded = true;
         }
 
-        // Skyd med R
         if ((pad.buttons & SCE_CTRL_RTRIGGER) && fire_cooldown <= 0.0f) {
             fire_weapon();
             fire_cooldown = 0.22f;
