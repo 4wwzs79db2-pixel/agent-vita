@@ -19,7 +19,6 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall -Wno-unused-function -Wno-misleadi
 
 add_executable(${PROJECT_NAME}
   main.c
-  compat_shims.c
 )
 
 target_link_libraries(${PROJECT_NAME}
