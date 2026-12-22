@@ -13,19 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check VitaSDK libs
-        run: |
-          export VITASDK=/usr/local/vitasdk
-          ls -la "$VITASDK/arm-vita-eabi/lib"/*Shacc* "$VITASDK/arm-vita-eabi/lib"/*shark* "$VITASDK/arm-vita-eabi/lib"/*vitaGL* 2>/dev/null || true
-
-      - name: Install/sync VitaGL & deps via vdpm (if available)
-        run: |
-          export VITASDK=/usr/local/vitasdk
-          export PATH="$VITASDK/bin:$PATH"
-          if command -v vdpm >/dev/null 2>&1; then
-            vdpm vitaGL || true
-          fi
-
       - name: Build VPK
         run: |
           export VITASDK=/usr/local/vitasdk
