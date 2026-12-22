@@ -34,7 +34,12 @@ typedef struct {
 } Tree;
 
 typedef struct {
-    float x, y, z;
+    float base_x, base_y, z;
+    float x, y;
+    float move_amp_x;
+    float move_speed;
+    float move_phase;
+    float bob_amp_y;
     float radius;
     bool hit;
     float hit_timer;
@@ -65,6 +70,7 @@ static Tree trees[NUM_TREES];
 static Target targets[NUM_TARGETS];
 static Player player;
 static ConsoleNode console_node;
+static float world_time = 0.0f;
 
 static float vert_buf[MAX_VERTS * 3];
 static float color_buf[MAX_VERTS * 3];
@@ -172,7 +178,6 @@ static void push_out_circle(float ox, float oz, float obj_radius) {
 }
 
 static void resolve_world_collisions(void) {
-    /* 2 passes so sliding out of one obstacle doesn't trap you inside another */
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < NUM_TREES; i++) {
             push_out_circle(trees[i].x, trees[i].z, trees[i].radius * 0.52f);
@@ -181,12 +186,30 @@ static void resolve_world_collisions(void) {
         push_out_circle(console_node.x, console_node.z, CONSOLE_RADIUS);
 
         for (int i = 0; i < NUM_TARGETS; i++) {
-            push_out_circle(targets[i].x, targets[i].z, TARGET_POST_RADIUS);
+            push_out_circle(targets[i].base_x, targets[i].z, TARGET_POST_RADIUS);
+        }
+    }
+}
+
+static void update_moving_targets(float dt) {
+    world_time += dt;
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        Target *tg = &targets[i];
+        float wave = sinf(world_time * tg->move_speed + tg->move_phase);
+        tg->x = tg->base_x + wave * tg->move_amp_x;
+        tg->y = tg->base_y + cosf(world_time * (tg->move_speed * 0.7f) + tg->move_phase) * tg->bob_amp_y;
+
+        if (tg->hit) {
+            tg->hit_timer -= dt;
+            if (tg->hit_timer <= 0.0f) {
+                tg->hit = false;
+            }
         }
     }
 }
 
 static void init_world(void) {
+    world_time = 0.0f;
     memset(&player, 0, sizeof(player));
     player.x = 0.0f;
     player.eye_height = 2.0f;
@@ -236,9 +259,15 @@ static void init_world(void) {
     };
 
     for (int i = 0; i < NUM_TARGETS; i++) {
-        targets[i].x = target_coords[i][0];
-        targets[i].y = target_coords[i][1];
-        targets[i].z = target_coords[i][2];
+        targets[i].base_x = target_coords[i][0];
+        targets[i].base_y = target_coords[i][1];
+        targets[i].z      = target_coords[i][2];
+        targets[i].x      = targets[i].base_x;
+        targets[i].y      = targets[i].base_y;
+        targets[i].move_amp_x = 2.8f + (i % 3) * 1.4f;
+        targets[i].move_speed = 1.1f + (i % 4) * 0.25f;
+        targets[i].move_phase = i * 0.9f;
+        targets[i].bob_amp_y  = (i % 2 == 0) ? 0.35f : 0.0f;
         targets[i].radius = 1.35f;
         targets[i].hit = false;
         targets[i].hit_timer = 0.0f;
@@ -312,7 +341,11 @@ static void draw_targets(void) {
     mesh_reset();
     for (int i = 0; i < NUM_TARGETS; i++) {
         const Target *tg = &targets[i];
-        push_box(tg->x, tg->y * 0.5f, tg->z, 0.25f, tg->y, 0.25f, 0.45f, 0.45f, 0.50f);
+        float post_h = tg->base_y;
+        push_box(tg->base_x, post_h * 0.5f, tg->z, 0.25f, post_h, 0.25f, 0.45f, 0.45f, 0.50f);
+
+        float rail_w = tg->move_amp_x * 2.0f + 0.6f;
+        push_box(tg->base_x, post_h, tg->z, rail_w, 0.14f, 0.14f, 0.35f, 0.38f, 0.42f);
 
         float sz = tg->radius * 1.6f;
         if (tg->hit) {
@@ -545,14 +578,7 @@ int main(int argc, char *argv[]) {
             fire_cooldown = 0.22f;
         }
 
-        for (int i = 0; i < NUM_TARGETS; i++) {
-            if (targets[i].hit) {
-                targets[i].hit_timer -= dt;
-                if (targets[i].hit_timer <= 0.0f) {
-                    targets[i].hit = false;
-                }
-            }
-        }
+        update_moving_targets(dt);
 
         glViewport(0, 0, SCREEN_W, SCREEN_H);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
