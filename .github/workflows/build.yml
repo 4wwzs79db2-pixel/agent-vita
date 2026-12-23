@@ -33,7 +33,7 @@ jobs:
           rm -rf build agent_vita.vpk
           mkdir -p build
           cd build
-          ls /usr/local/vitasdk/arm-vita-eabi/lib/*Shacc* /usr/local/vitasdk/arm-vita-eabi/lib/*shacc* 2>/dev/null || echo "INGEN_SHACCG"
+          ls /usr/local/vitasdk/arm-vita-eabi/lib/*Dmac* /usr/local/vitasdk/arm-vita-eabi/lib/*dmac* 2>/dev/null || echo "INGEN_DMAC"
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
           cp agent_vita.vpk ../
