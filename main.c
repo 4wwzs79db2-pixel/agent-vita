@@ -1,8 +1,11 @@
+#include <psp2/audioout.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 #include <vitaGL.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
 __attribute__((weak)) int sceShaccCgExtEnableExtensions(void) {
@@ -30,6 +33,23 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define PLAYER_RADIUS 0.65f
 #define CONSOLE_RADIUS 0.95f
 #define TARGET_POST_RADIUS 0.35f
+
+#define SFX_RATE 11025
+#define SFX_MAX_SAMPLES 4096
+#define SFX_PORT_SAMPLES 512
+
+typedef enum {
+    SFX_SHOT = 0,
+    SFX_HIT,
+    SFX_CONSOLE,
+    SFX_STEP,
+    SFX_COUNT
+} SfxId;
+
+typedef struct {
+    int16_t samples[SFX_MAX_SAMPLES];
+    int length;
+} SfxClip;
 
 typedef struct {
     float x, z;
@@ -67,6 +87,7 @@ typedef struct {
     float muzzle_flash;
     float recoil;
     float bob_phase;
+    float step_accum;
     float action_flash;
     float hitmarker_timer;
     float move_spread;
@@ -94,6 +115,164 @@ static float world_time = 0.0f;
 static float vert_buf[MAX_VERTS * 3];
 static float color_buf[MAX_VERTS * 3];
 static int vert_count = 0;
+
+/* Audio state */
+static SfxClip sfx_clips[SFX_COUNT];
+static volatile int sfx_trigger[SFX_COUNT];
+static volatile bool audio_running = false;
+static SceUID audio_thread_id = -1;
+static int audio_port = -1;
+
+static uint32_t sfx_rng = 0x517cc1b7u;
+static float sfx_next_noise(void) {
+    sfx_rng = sfx_rng * 1664525u + 1013904223u;
+    return ((sfx_rng >> 8) / 8388608.0f) - 1.0f;
+}
+
+static void init_sfx_clips(void) {
+    memset(sfx_clips, 0, sizeof(sfx_clips));
+
+    /* 1. Skud: kort støj-burst + hurtigt pitch-drop */
+    SfxClip *shot = &sfx_clips[SFX_SHOT];
+    shot->length = 2400;
+    float lp = 0.0f;
+    for (int i = 0; i < shot->length; i++) {
+        float t = (float)i / (float)shot->length;
+        float env = powf(1.0f - t, 2.2f);
+        float noise = sfx_next_noise();
+        lp += (noise - lp) * (0.15f + 0.55f * (1.0f - t));
+        float punch = sinf(2.0f * 3.14159265f * (220.0f * expf(-t * 14.0f)) * ((float)i / SFX_RATE));
+        float sample = (lp * 0.75f + punch * 0.45f) * env * 0.85f;
+        if (sample > 1.0f) sample = 1.0f;
+        if (sample < -1.0f) sample = -1.0f;
+        shot->samples[i] = (int16_t)(sample * 32767.0f);
+    }
+
+    /* 2. Træf: skarp metallisk klik-tone */
+    SfxClip *hit = &sfx_clips[SFX_HIT];
+    hit->length = 1100;
+    for (int i = 0; i < hit->length; i++) {
+        float t = (float)i / (float)hit->length;
+        float env = expf(-t * 9.5f);
+        float s1 = sinf(2.0f * 3.14159265f * 1480.0f * ((float)i / SFX_RATE));
+        float s2 = sinf(2.0f * 3.14159265f * 2320.0f * ((float)i / SFX_RATE));
+        float sample = (s1 * 0.65f + s2 * 0.35f) * env * 0.70f;
+        hit->samples[i] = (int16_t)(sample * 32767.0f);
+    }
+
+    /* 3. Konsol-klik: dobbelt digitalt bip */
+    SfxClip *con = &sfx_clips[SFX_CONSOLE];
+    con->length = 2200;
+    for (int i = 0; i < con->length; i++) {
+        float t = (float)i / (float)con->length;
+        float freq = (t < 0.45f) ? 680.0f : 980.0f;
+        float gate = ((t < 0.35f) || (t >= 0.50f && t < 0.85f)) ? 1.0f : 0.0f;
+        float env = gate * (1.0f - t * 0.5f);
+        float sample = sinf(2.0f * 3.14159265f * freq * ((float)i / SFX_RATE)) * env * 0.55f;
+        con->samples[i] = (int16_t)(sample * 32767.0f);
+    }
+
+    /* 4. Skridt: dæmpet lav-frekvens bump */
+    SfxClip *step = &sfx_clips[SFX_STEP];
+    step->length = 900;
+    for (int i = 0; i < step->length; i++) {
+        float t = (float)i / (float)step->length;
+        float env = powf(1.0f - t, 3.0f);
+        float bump = sinf(2.0f * 3.14159265f * (125.0f * expf(-t * 8.0f)) * ((float)i / SFX_RATE));
+        float grit = sfx_next_noise() * 0.18f;
+        float sample = (bump * 0.82f + grit) * env * 0.38f;
+        step->samples[i] = (int16_t)(sample * 32767.0f);
+    }
+}
+
+static void play_sfx(SfxId id) {
+    if (id >= 0 && id < SFX_COUNT) {
+        sfx_trigger[id] = 1;
+    }
+}
+
+static int audio_thread_entry(SceSize args, void *argp) {
+    (void)args;
+    (void)argp;
+
+    typedef struct {
+        bool active;
+        int pos;
+        float gain;
+    } Voice;
+
+    Voice voices[SFX_COUNT];
+    memset(voices, 0, sizeof(voices));
+
+    int16_t mix_buf[SFX_PORT_SAMPLES * 2];
+
+    while (audio_running) {
+        for (int id = 0; id < SFX_COUNT; id++) {
+            if (sfx_trigger[id]) {
+                sfx_trigger[id] = 0;
+                voices[id].active = true;
+                voices[id].pos = 0;
+                voices[id].gain = (id == SFX_STEP) ? 0.45f : 0.90f;
+            }
+        }
+
+        for (int i = 0; i < SFX_PORT_SAMPLES; i++) {
+            float acc = 0.0f;
+            for (int id = 0; id < SFX_COUNT; id++) {
+                Voice *v = &voices[id];
+                if (!v->active) continue;
+                const SfxClip *clip = &sfx_clips[id];
+                if (v->pos >= clip->length) {
+                    v->active = false;
+                    continue;
+                }
+                acc += (clip->samples[v->pos] / 32768.0f) * v->gain;
+                v->pos++;
+            }
+
+            if (acc > 1.0f) acc = 1.0f;
+            if (acc < -1.0f) acc = -1.0f;
+            int16_t out_s = (int16_t)(acc * 32767.0f);
+            mix_buf[i * 2 + 0] = out_s;
+            mix_buf[i * 2 + 1] = out_s;
+        }
+
+        if (audio_port >= 0) {
+            sceAudioOutOutput(audio_port, mix_buf);
+        } else {
+            sceKernelDelayThread(10000);
+        }
+    }
+
+    sceKernelExitDeleteThread(0);
+    return 0;
+}
+
+static void init_audio(void) {
+    init_sfx_clips();
+    memset((void *)sfx_trigger, 0, sizeof(sfx_trigger));
+
+    audio_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,
+                                     SFX_PORT_SAMPLES,
+                                     SFX_RATE,
+                                     SCE_AUDIO_OUT_MODE_STEREO);
+    if (audio_port >= 0) {
+        int vols[2] = {SCE_AUDIO_VOLUME_MAX, SCE_AUDIO_VOLUME_MAX};
+        sceAudioOutSetVolume(audio_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vols);
+    }
+
+    audio_running = true;
+    audio_thread_id = sceKernelCreateThread("agent_sfx",
+                                            audio_thread_entry,
+                                            0x10000100,
+                                            0x4000,
+                                            0,
+                                            0,
+                                            NULL);
+    if (audio_thread_id >= 0) {
+        sceKernelStartThread(audio_thread_id, 0, NULL);
+    }
+}
 
 static void mesh_reset(void) {
     vert_count = 0;
@@ -469,6 +648,7 @@ static void fire_weapon(void) {
     player.shots++;
     player.muzzle_flash = 0.08f;
     player.recoil = 1.0f;
+    play_sfx(SFX_SHOT);
 
     float yaw_r = DEG2RAD(player.yaw);
     float pitch_r = DEG2RAD(player.pitch);
@@ -511,6 +691,7 @@ static void fire_weapon(void) {
         targets[best_idx].hit = true;
         targets[best_idx].hit_timer = 3.5f;
         player.hitmarker_timer = 0.18f;
+        play_sfx(SFX_HIT);
     }
 }
 
@@ -522,6 +703,7 @@ static void activate_nearby(void) {
     if (dist <= console_node.radius) {
         console_node.active = !console_node.active;
         player.action_flash = 0.35f;
+        play_sfx(SFX_CONSOLE);
         if (console_node.active) {
             for (int i = 0; i < NUM_TARGETS; i++) {
                 targets[i].hit = false;
@@ -721,6 +903,7 @@ int main(int argc, char *argv[]) {
     glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
 
     init_world();
+    init_audio();
 
     SceCtrlData pad, prev_pad;
     memset(&prev_pad, 0, sizeof(prev_pad));
@@ -756,6 +939,7 @@ int main(int argc, char *argv[]) {
             player.vel_y = 8.2f;
             player.grounded = false;
             player.crouching = false;
+            play_sfx(SFX_STEP);
         }
 
         player.zoomed = (pad.buttons & SCE_CTRL_LTRIGGER) != 0;
@@ -785,7 +969,13 @@ int main(int argc, char *argv[]) {
         float target_spread = player.grounded ? move_mag : (move_mag + 0.6f);
         player.move_spread += (target_spread - player.move_spread) * 0.20f;
         if (move_mag > 0.05f && player.grounded) {
-            player.bob_phase += dt * (player.crouching ? 7.5f : 11.5f) * move_mag;
+            float step_delta = dt * (player.crouching ? 7.5f : 11.5f) * move_mag;
+            player.bob_phase += step_delta;
+            player.step_accum += step_delta;
+            if (player.step_accum >= 3.14159265f) {
+                player.step_accum -= 3.14159265f;
+                play_sfx(SFX_STEP);
+            }
         }
 
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
@@ -845,6 +1035,10 @@ int main(int argc, char *argv[]) {
         prev_pad = pad;
     }
 
+    audio_running = false;
+    if (audio_port >= 0) {
+        sceAudioOutRemovePort(audio_port);
+    }
     sceKernelExitProcess(0);
     return 0;
 }
