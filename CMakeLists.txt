@@ -25,7 +25,8 @@ target_link_libraries(agent_vita
   -Wl,--start-group
   vitaGL
   vitashark
-  SceDmacmgr_stub
+  SceShaccCg_stub
+  SceDmac_stub
   SceAudio_stub
   SceKernelThreadMgr_stub
   SceCtrl_stub
@@ -41,4 +42,3 @@ vita_create_vpk(agent_vita.vpk ${VITA_TITLEID} agent_vita.self
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME}
 )
-
