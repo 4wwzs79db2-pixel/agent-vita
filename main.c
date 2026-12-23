@@ -54,6 +54,8 @@ typedef struct {
     float health;
     float max_health;
     float muzzle_flash;
+    float recoil;
+    float bob_phase;
     float action_flash;
     float hitmarker_timer;
     float move_spread;
@@ -368,6 +370,7 @@ static void draw_targets(void) {
 static void fire_weapon(void) {
     player.shots++;
     player.muzzle_flash = 0.08f;
+    player.recoil = 1.0f;
 
     float yaw_r = DEG2RAD(player.yaw);
     float pitch_r = DEG2RAD(player.pitch);
@@ -440,6 +443,109 @@ static void push_rect_2d(float x0, float y0, float x1, float y1, float r, float 
     push_vertex(x0, y1, 0.0f, r, g, b);
 }
 
+static void push_glyph_strip(float x, float y, float z, float scale, char ch,
+                             float r, float g, float b) {
+    /* 3x5 bitmap-bogstaver tegnet som tynde 3D-bokse langs højre side af slæden */
+    static const unsigned char font3x5[26][5] = {
+        {0x7,0x5,0x7,0x5,0x5}, /* A */
+        {0x6,0x5,0x6,0x5,0x6}, /* B */
+        {0x7,0x4,0x4,0x4,0x7}, /* C */
+        {0x6,0x5,0x5,0x5,0x6}, /* D */
+        {0x7,0x4,0x6,0x4,0x7}, /* E */
+        {0x7,0x4,0x6,0x4,0x4}, /* F */
+        {0x7,0x4,0x5,0x5,0x7}, /* G */
+        {0x5,0x5,0x7,0x5,0x5}, /* H */
+        {0x7,0x2,0x2,0x2,0x7}, /* I */
+        {0x1,0x1,0x1,0x5,0x2}, /* J */
+        {0x5,0x5,0x6,0x5,0x5}, /* K */
+        {0x4,0x4,0x4,0x4,0x7}, /* L */
+        {0x5,0x7,0x5,0x5,0x5}, /* M */
+        {0x7,0x5,0x5,0x5,0x5}, /* N */
+        {0x7,0x5,0x5,0x5,0x7}, /* O */
+        {0x7,0x5,0x7,0x4,0x4}, /* P */
+        {0x7,0x5,0x5,0x6,0x3}, /* Q */
+        {0x6,0x5,0x6,0x5,0x5}, /* R */
+        {0x7,0x4,0x7,0x1,0x7}, /* S */
+        {0x7,0x2,0x2,0x2,0x2}, /* T */
+        {0x5,0x5,0x5,0x5,0x7}, /* U */
+        {0x5,0x5,0x5,0x5,0x2}, /* V */
+        {0x5,0x5,0x5,0x7,0x5}, /* W */
+        {0x5,0x5,0x2,0x5,0x5}, /* X */
+        {0x5,0x5,0x2,0x2,0x2}, /* Y */
+        {0x7,0x1,0x2,0x4,0x7}, /* Z */
+    };
+
+    if (ch < 'A' || ch > 'Z') return;
+    const unsigned char *rows = font3x5[ch - 'A'];
+
+    float px = scale * 0.65f;
+    float py = scale * 0.95f;
+
+    for (int row = 0; row < 5; row++) {
+        unsigned char bits = rows[4 - row];
+        for (int col = 0; col < 3; col++) {
+            if (bits & (1u << (2 - col))) {
+                float lz = z + (col - 1) * px;
+                float ly = y + (row - 2) * py;
+                push_box(x, ly, lz, 0.004f, py * 0.85f, px * 0.85f, r, g, b);
+            }
+        }
+    }
+}
+
+static void draw_viewmodel(void) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    float aspect = (float)SCREEN_W / (float)SCREEN_H;
+    float fov = DEG2RAD(60.0f);
+    float top = tanf(fov * 0.5f) * 0.08f;
+    float right = top * aspect;
+    glFrustum(-right, right, -top, top, 0.08f, 10.0f);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    float bob_x = cosf(player.bob_phase * 0.5f) * 0.014f * player.move_spread;
+    float bob_y = fabsf(sinf(player.bob_phase)) * 0.012f * player.move_spread;
+
+    float base_x = player.zoomed ? 0.04f : 0.20f;
+    float base_y = player.zoomed ? -0.145f : -0.21f;
+    float base_z = -0.44f + player.recoil * 0.065f;
+
+    glTranslatef(base_x + bob_x, base_y - bob_y + player.recoil * 0.024f, base_z);
+    glRotatef(player.recoil * 14.0f, 1.0f, 0.0f, 0.0f);
+
+    mesh_reset();
+
+    /* Greb */
+    push_box(0.0f, -0.055f, 0.085f, 0.048f, 0.11f, 0.062f, 0.18f, 0.19f, 0.22f);
+    /* Ramme / underdel */
+    push_box(0.0f, -0.005f, -0.02f, 0.054f, 0.032f, 0.24f, 0.24f, 0.26f, 0.29f);
+    /* Slæde */
+    push_box(0.0f, 0.024f, -0.025f, 0.058f, 0.038f, 0.26f, 0.34f, 0.36f, 0.40f);
+    /* Løb */
+    push_box(0.0f, 0.022f, -0.165f, 0.024f, 0.024f, 0.07f, 0.15f, 0.16f, 0.18f);
+    /* Sigtemidler */
+    push_box(-0.016f, 0.048f, 0.075f, 0.008f, 0.014f, 0.014f, 0.85f, 0.88f, 0.92f);
+    push_box( 0.016f, 0.048f, 0.075f, 0.008f, 0.014f, 0.014f, 0.85f, 0.88f, 0.92f);
+    push_box( 0.0f,   0.049f, -0.135f, 0.008f, 0.016f, 0.014f, 0.95f, 0.35f, 0.22f);
+
+    /* "GEEFORCE" langs højre side af slæden */
+    const char *label = "GEEFORCE";
+    for (int i = 0; label[i] != '\0'; i++) {
+        float lz = -0.115f + i * 0.024f;
+        push_glyph_strip(0.031f, 0.025f, lz, 0.0046f, label[i], 0.86f, 0.90f, 0.95f);
+    }
+
+    /* Mundingsglimt */
+    if (player.muzzle_flash > 0.0f) {
+        push_box(0.0f, 0.024f, -0.235f, 0.075f, 0.075f, 0.045f, 1.0f, 0.82f, 0.28f);
+        push_box(0.0f, 0.024f, -0.265f, 0.035f, 0.13f,  0.025f, 1.0f, 0.94f, 0.55f);
+    }
+
+    mesh_flush();
+}
+
 static void draw_hud(void) {
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -483,12 +589,6 @@ static void draw_hud(void) {
         push_rect_2d(cx + hm_gap, cy - hm_len, cx + hm_len, cy - hm_gap, 1.0f, 0.28f, 0.22f);
         push_rect_2d(cx - hm_len, cy + hm_gap, cx - hm_gap, cy + hm_len, 1.0f, 0.28f, 0.22f);
         push_rect_2d(cx + hm_gap, cy + hm_gap, cx + hm_len, cy + hm_len, 1.0f, 0.28f, 0.22f);
-    }
-
-    if (player.muzzle_flash > 0.0f) {
-        push_vertex(cx + 135, SCREEN_H - 125, 0.0f, 1.0f, 0.82f, 0.30f);
-        push_vertex(cx + 105, SCREEN_H - 65,  0.0f, 1.0f, 0.82f, 0.30f);
-        push_vertex(cx + 168, SCREEN_H - 65,  0.0f, 1.0f, 0.82f, 0.30f);
     }
 
     float hp_max = (player.max_health > 0.0f) ? player.max_health : 100.0f;
@@ -562,6 +662,10 @@ int main(int argc, char *argv[]) {
         if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
         if (player.action_flash > 0.0f) player.action_flash -= dt;
         if (player.hitmarker_timer > 0.0f) player.hitmarker_timer -= dt;
+        if (player.recoil > 0.0f) {
+            player.recoil -= dt * 5.2f;
+            if (player.recoil < 0.0f) player.recoil = 0.0f;
+        }
 
         if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
             init_world();
@@ -607,6 +711,9 @@ int main(int argc, char *argv[]) {
         if (move_mag > 1.0f) move_mag = 1.0f;
         float target_spread = player.grounded ? move_mag : (move_mag + 0.6f);
         player.move_spread += (target_spread - player.move_spread) * 0.20f;
+        if (move_mag > 0.05f && player.grounded) {
+            player.bob_phase += dt * (player.crouching ? 7.5f : 11.5f) * move_mag;
+        }
 
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
         player.z += (fwd_z * (-ly) + right_z * lx) * move_speed * dt;
@@ -658,6 +765,7 @@ int main(int argc, char *argv[]) {
         draw_console_node();
         draw_targets();
         draw_hud();
+        draw_viewmodel();
 
         vglSwapBuffers(GL_FALSE);
         prev_pad = pad;
