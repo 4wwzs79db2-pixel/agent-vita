@@ -22,9 +22,10 @@ add_executable(agent_vita
 )
 
 target_link_libraries(agent_vita
+  -Wl,--start-group
   vitaGL
-  vitaShaRK
-  SceShaccCgExt_stub
+  shark
+  SceShaccCg_stub
   SceAudio_stub
   SceKernelThreadMgr_stub
   SceCtrl_stub
@@ -32,6 +33,7 @@ target_link_libraries(agent_vita
   SceGxm_stub
   ScePower_stub
   m
+  -Wl,--end-group
 )
 
 vita_create_self(agent_vita.self agent_vita UNSAFE)
