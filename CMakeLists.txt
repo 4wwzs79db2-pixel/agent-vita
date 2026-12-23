@@ -34,7 +34,6 @@ target_link_libraries(agent_vita
   m
   -Wl,--end-group
 )
-)
 
 vita_create_self(agent_vita.self agent_vita UNSAFE)
 vita_create_vpk(agent_vita.vpk ${VITA_TITLEID} agent_vita.self
