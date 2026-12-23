@@ -25,6 +25,7 @@ target_link_libraries(agent_vita
   -Wl,--start-group
   vitaGL
   vitashark
+  SceShaccCg_stub
   SceAudio_stub
   SceKernelThreadMgr_stub
   SceCtrl_stub
