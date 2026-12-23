@@ -13,21 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install vitaShaRK
-        run: |
-          set -e
-          export VITASDK=/usr/local/vitasdk
-          export PATH="$VITASDK/bin:$PATH"
-          if ! command -v git >/dev/null 2>&1; then
-            apt-get update && apt-get install -y --no-install-recommends git ca-certificates make cmake
-          fi
-          rm -rf /tmp/vitaShaRK
-          git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
-          make -C /tmp/vitaShaRK install
-
       - name: Build VPK
         run: |
-          set -e
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
           rm -rf build agent_vita.vpk
@@ -42,4 +29,3 @@ jobs:
         with:
           name: agent_vita-vpk
           path: agent_vita.vpk
-        
