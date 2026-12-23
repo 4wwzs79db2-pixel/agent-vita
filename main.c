@@ -19,8 +19,13 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define SCREEN_W 960
 #define SCREEN_H 544
 #define DEG2RAD(x) ((x) * 0.017453292519943295f)
-#define NUM_TREES 28
-#define NUM_TARGETS 8
+#define WORLD_MIN_X -104.0f
+#define WORLD_MAX_X  104.0f
+#define WORLD_MIN_Z -126.0f
+#define WORLD_MAX_Z  104.0f
+#define NUM_TREES 64
+#define NUM_TARGETS 12
+#define NUM_COVERS 14
 #define MAX_VERTS 32768
 #define PLAYER_RADIUS 0.65f
 #define CONSOLE_RADIUS 0.95f
@@ -32,6 +37,12 @@ typedef struct {
     float height;
     int style;
 } Tree;
+
+typedef struct {
+    float x, z;
+    float sx, sy, sz;
+    float col_radius;
+} CoverBox;
 
 typedef struct {
     float base_x, base_y, z;
@@ -74,6 +85,7 @@ typedef struct {
 } ConsoleNode;
 
 static Tree trees[NUM_TREES];
+static CoverBox covers[NUM_COVERS];
 static Target targets[NUM_TARGETS];
 static Player player;
 static ConsoleNode console_node;
@@ -190,6 +202,10 @@ static void resolve_world_collisions(void) {
             push_out_circle(trees[i].x, trees[i].z, trees[i].radius * 0.52f);
         }
 
+        for (int i = 0; i < NUM_COVERS; i++) {
+            push_out_circle(covers[i].x, covers[i].z, covers[i].col_radius);
+        }
+
         push_out_circle(console_node.x, console_node.z, CONSOLE_RADIUS);
 
         for (int i = 0; i < NUM_TARGETS; i++) {
@@ -222,7 +238,7 @@ static void init_world(void) {
     player.eye_height = 2.0f;
     player.y = player.eye_height;
     player.vel_y = 0.0f;
-    player.z = 26.0f;
+    player.z = 58.0f;
     player.max_health = 100.0f;
     player.health = 100.0f;
     player.grounded = true;
@@ -231,40 +247,75 @@ static void init_world(void) {
 
     console_node.x = 0.0f;
     console_node.y = 1.0f;
-    console_node.z = 14.0f;
+    console_node.z = 32.0f;
     console_node.radius = 5.5f;
     console_node.active = false;
 
+    CoverBox cover_defs[NUM_COVERS] = {
+        {-14.0f,  40.0f, 5.2f, 1.55f, 1.3f, 2.5f},
+        { 14.0f,  40.0f, 5.2f, 1.55f, 1.3f, 2.5f},
+        {-34.0f,  18.0f, 6.0f, 1.65f, 1.4f, 2.9f},
+        { 34.0f,  18.0f, 6.0f, 1.65f, 1.4f, 2.9f},
+        {  0.0f,   6.0f, 6.4f, 1.60f, 1.4f, 3.1f},
+        {-26.0f, -12.0f, 5.6f, 1.55f, 1.3f, 2.7f},
+        { 26.0f, -12.0f, 5.6f, 1.55f, 1.3f, 2.7f},
+        { -9.0f, -26.0f, 5.2f, 1.50f, 1.2f, 2.5f},
+        { 22.0f, -29.0f, 5.2f, 1.50f, 1.2f, 2.5f},
+        {-48.0f, -45.0f, 6.2f, 1.65f, 1.4f, 3.0f},
+        { 12.0f, -54.0f, 6.2f, 1.65f, 1.4f, 3.0f},
+        { 52.0f, -48.0f, 5.8f, 1.60f, 1.3f, 2.8f},
+        {-24.0f, -78.0f, 6.4f, 1.70f, 1.5f, 3.1f},
+        { 32.0f, -84.0f, 6.4f, 1.70f, 1.5f, 3.1f},
+    };
+    memcpy(covers, cover_defs, sizeof(cover_defs));
+
     unsigned int seed = 1337u;
+    float span_x = (WORLD_MAX_X - WORLD_MIN_X) - 12.0f;
+    float span_z = (WORLD_MAX_Z - WORLD_MIN_Z) - 12.0f;
+
     for (int i = 0; i < NUM_TREES; i++) {
         seed = seed * 1664525u + 1013904223u;
-        float rx = ((seed & 0xFFFF) / 65535.0f) * 86.0f - 43.0f;
+        float rx = ((seed & 0xFFFF) / 65535.0f) * span_x + (WORLD_MIN_X + 6.0f);
         seed = seed * 1664525u + 1013904223u;
-        float rz = ((seed & 0xFFFF) / 65535.0f) * 86.0f - 52.0f;
+        float rz = ((seed & 0xFFFF) / 65535.0f) * span_z + (WORLD_MIN_Z + 6.0f);
 
-        if (fabsf(rx - player.x) < 6.0f && fabsf(rz - player.z) < 6.0f) {
-            rx += (rx >= 0.0f) ? 8.0f : -8.0f;
+        if (fabsf(rx - player.x) < 10.0f && fabsf(rz - player.z) < 10.0f) {
+            rx += (rx >= 0.0f) ? 14.0f : -14.0f;
         }
-        if (fabsf(rx - console_node.x) < 4.0f && fabsf(rz - console_node.z) < 4.0f) {
-            rx += (rx >= 0.0f) ? 6.0f : -6.0f;
+        if (fabsf(rx - console_node.x) < 7.0f && fabsf(rz - console_node.z) < 7.0f) {
+            rx += (rx >= 0.0f) ? 10.0f : -10.0f;
         }
+        for (int c = 0; c < NUM_COVERS; c++) {
+            if (fabsf(rx - covers[c].x) < 6.5f && fabsf(rz - covers[c].z) < 6.5f) {
+                rx += (rx >= 0.0f) ? 8.5f : -8.5f;
+            }
+        }
+
+        if (rx < WORLD_MIN_X + 3.0f) rx = WORLD_MIN_X + 3.0f;
+        if (rx > WORLD_MAX_X - 3.0f) rx = WORLD_MAX_X - 3.0f;
+        if (rz < WORLD_MIN_Z + 3.0f) rz = WORLD_MIN_Z + 3.0f;
+        if (rz > WORLD_MAX_Z - 3.0f) rz = WORLD_MAX_Z - 3.0f;
 
         trees[i].x = rx;
         trees[i].z = rz;
         trees[i].style = i % 3;
-        trees[i].radius = 0.55f + (i % 4) * 0.16f;
-        trees[i].height = 6.5f + (i % 5) * 1.3f;
+        trees[i].radius = 0.65f + (i % 4) * 0.18f;
+        trees[i].height = 7.5f + (i % 5) * 1.5f;
     }
 
     float target_coords[NUM_TARGETS][3] = {
-        {-12.0f, 2.2f,   6.0f},
-        {  0.0f, 2.5f,   2.0f},
-        { 13.0f, 2.2f,   5.0f},
-        {-20.0f, 3.0f, -12.0f},
-        { -6.0f, 2.0f, -18.0f},
-        {  8.0f, 3.2f, -22.0f},
-        { 22.0f, 2.4f, -14.0f},
-        {  0.0f, 4.0f, -36.0f},
+        {-27.0f, 2.4f,   14.0f},
+        {  0.0f, 2.8f,    4.5f},
+        { 29.0f, 2.4f,   11.0f},
+        {-45.0f, 3.2f,  -27.0f},
+        {-13.5f, 2.4f,  -40.0f},
+        { 18.0f, 3.4f,  -49.0f},
+        { 49.5f, 2.6f,  -31.0f},
+        {  0.0f, 4.2f,  -81.0f},
+        {-65.0f, 3.0f,  -68.0f},
+        { 68.0f, 3.2f,  -74.0f},
+        {-36.0f, 3.8f, -104.0f},
+        { 38.0f, 3.8f, -108.0f},
     };
 
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -273,25 +324,25 @@ static void init_world(void) {
         targets[i].z      = target_coords[i][2];
         targets[i].x      = targets[i].base_x;
         targets[i].y      = targets[i].base_y;
-        targets[i].move_amp_x = 2.8f + (i % 3) * 1.4f;
+        targets[i].move_amp_x = 4.2f + (i % 3) * 2.1f;
         targets[i].move_speed = 1.1f + (i % 4) * 0.25f;
         targets[i].move_phase = i * 0.9f;
-        targets[i].bob_amp_y  = (i % 2 == 0) ? 0.35f : 0.0f;
-        targets[i].radius = 1.35f;
+        targets[i].bob_amp_y  = (i % 2 == 0) ? 0.45f : 0.0f;
+        targets[i].radius = 1.55f;
         targets[i].hit = false;
         targets[i].hit_timer = 0.0f;
     }
 }
 
 static void draw_ground(void) {
-    const float tile = 4.0f;
-    const int half_tiles = 12;
+    const float tile = 9.0f;
+    const int half_tiles = 13;
 
     mesh_reset();
     for (int gx = -half_tiles; gx < half_tiles; gx++) {
         for (int gz = -half_tiles; gz < half_tiles; gz++) {
             float x0 = gx * tile;
-            float z0 = gz * tile;
+            float z0 = gz * tile - 11.0f;
             float x1 = x0 + tile;
             float z1 = z0 + tile;
 
@@ -304,6 +355,53 @@ static void draw_ground(void) {
             }
         }
     }
+    mesh_flush();
+}
+
+static void draw_bounds_and_cover(void) {
+    const float min_x = WORLD_MIN_X;
+    const float max_x = WORLD_MAX_X;
+    const float min_z = WORLD_MIN_Z;
+    const float max_z = WORLD_MAX_Z;
+    const float post_h = 2.6f;
+
+    mesh_reset();
+
+    for (float x = min_x; x <= max_x + 0.01f; x += 16.0f) {
+        push_box(x, post_h * 0.5f, min_z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
+        push_box(x, post_h * 0.5f, max_z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
+    }
+    for (float z = min_z; z <= max_z + 0.01f; z += 16.0f) {
+        push_box(min_x, post_h * 0.5f, z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
+        push_box(max_x, post_h * 0.5f, z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
+    }
+
+    float span_x = max_x - min_x;
+    float mid_x  = (min_x + max_x) * 0.5f;
+    float span_z = max_z - min_z;
+    float mid_z  = (min_z + max_z) * 0.5f;
+
+    push_box(mid_x, 0.65f, min_z, span_x, 0.26f, 0.28f, 0.22f, 0.25f, 0.29f);
+    push_box(mid_x, 2.05f, min_z, span_x, 0.26f, 0.28f, 0.78f, 0.46f, 0.14f);
+
+    push_box(mid_x, 0.65f, max_z, span_x, 0.26f, 0.28f, 0.22f, 0.25f, 0.29f);
+    push_box(mid_x, 2.05f, max_z, span_x, 0.26f, 0.28f, 0.78f, 0.46f, 0.14f);
+
+    push_box(min_x, 0.65f, mid_z, 0.28f, 0.26f, span_z, 0.22f, 0.25f, 0.29f);
+    push_box(min_x, 2.05f, mid_z, 0.28f, 0.26f, span_z, 0.78f, 0.46f, 0.14f);
+
+    push_box(max_x, 0.65f, mid_z, 0.28f, 0.26f, span_z, 0.22f, 0.25f, 0.29f);
+    push_box(max_x, 2.05f, mid_z, 0.28f, 0.26f, span_z, 0.78f, 0.46f, 0.14f);
+
+    for (int i = 0; i < NUM_COVERS; i++) {
+        const CoverBox *c = &covers[i];
+        push_box(c->x, c->sy * 0.5f, c->z, c->sx, c->sy, c->sz, 0.34f, 0.37f, 0.41f);
+        push_box(c->x, c->sy + 0.04f, c->z, c->sx * 0.92f, 0.08f, c->sz * 0.92f, 0.52f, 0.42f, 0.18f);
+        if (vert_count > MAX_VERTS - 256) {
+            mesh_flush();
+        }
+    }
+
     mesh_flush();
 }
 
@@ -351,10 +449,10 @@ static void draw_targets(void) {
     for (int i = 0; i < NUM_TARGETS; i++) {
         const Target *tg = &targets[i];
         float post_h = tg->base_y;
-        push_box(tg->base_x, post_h * 0.5f, tg->z, 0.25f, post_h, 0.25f, 0.45f, 0.45f, 0.50f);
+        push_box(tg->base_x, post_h * 0.5f, tg->z, 0.28f, post_h, 0.28f, 0.45f, 0.45f, 0.50f);
 
-        float rail_w = tg->move_amp_x * 2.0f + 0.6f;
-        push_box(tg->base_x, post_h, tg->z, rail_w, 0.14f, 0.14f, 0.35f, 0.38f, 0.42f);
+        float rail_w = tg->move_amp_x * 2.0f + 0.8f;
+        push_box(tg->base_x, post_h, tg->z, rail_w, 0.16f, 0.16f, 0.35f, 0.38f, 0.42f);
 
         float sz = tg->radius * 1.6f;
         if (tg->hit) {
@@ -378,7 +476,7 @@ static void fire_weapon(void) {
     float dir_y = sinf(pitch_r);
     float dir_z = -cosf(yaw_r) * cosf(pitch_r);
 
-    float best_t = 120.0f;
+    float best_t = 220.0f;
     int best_idx = -1;
 
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -445,34 +543,16 @@ static void push_rect_2d(float x0, float y0, float x1, float y1, float r, float 
 
 static void push_glyph_strip(float x, float y, float z, float scale, char ch,
                              float r, float g, float b) {
-    /* 3x5 bitmap-bogstaver tegnet som tynde 3D-bokse langs højre side af slæden */
     static const unsigned char font3x5[26][5] = {
-        {0x7,0x5,0x7,0x5,0x5}, /* A */
-        {0x6,0x5,0x6,0x5,0x6}, /* B */
-        {0x7,0x4,0x4,0x4,0x7}, /* C */
-        {0x6,0x5,0x5,0x5,0x6}, /* D */
-        {0x7,0x4,0x6,0x4,0x7}, /* E */
-        {0x7,0x4,0x6,0x4,0x4}, /* F */
-        {0x7,0x4,0x5,0x5,0x7}, /* G */
-        {0x5,0x5,0x7,0x5,0x5}, /* H */
-        {0x7,0x2,0x2,0x2,0x7}, /* I */
-        {0x1,0x1,0x1,0x5,0x2}, /* J */
-        {0x5,0x5,0x6,0x5,0x5}, /* K */
-        {0x4,0x4,0x4,0x4,0x7}, /* L */
-        {0x5,0x7,0x5,0x5,0x5}, /* M */
-        {0x7,0x5,0x5,0x5,0x5}, /* N */
-        {0x7,0x5,0x5,0x5,0x7}, /* O */
-        {0x7,0x5,0x7,0x4,0x4}, /* P */
-        {0x7,0x5,0x5,0x6,0x3}, /* Q */
-        {0x6,0x5,0x6,0x5,0x5}, /* R */
-        {0x7,0x4,0x7,0x1,0x7}, /* S */
-        {0x7,0x2,0x2,0x2,0x2}, /* T */
-        {0x5,0x5,0x5,0x5,0x7}, /* U */
-        {0x5,0x5,0x5,0x5,0x2}, /* V */
-        {0x5,0x5,0x5,0x7,0x5}, /* W */
-        {0x5,0x5,0x2,0x5,0x5}, /* X */
-        {0x5,0x5,0x2,0x2,0x2}, /* Y */
-        {0x7,0x1,0x2,0x4,0x7}, /* Z */
+        {0x7,0x5,0x7,0x5,0x5}, {0x6,0x5,0x6,0x5,0x6}, {0x7,0x4,0x4,0x4,0x7},
+        {0x6,0x5,0x5,0x5,0x6}, {0x7,0x4,0x6,0x4,0x7}, {0x7,0x4,0x6,0x4,0x4},
+        {0x7,0x4,0x5,0x5,0x7}, {0x5,0x5,0x7,0x5,0x5}, {0x7,0x2,0x2,0x2,0x7},
+        {0x1,0x1,0x1,0x5,0x2}, {0x5,0x5,0x6,0x5,0x5}, {0x4,0x4,0x4,0x4,0x7},
+        {0x5,0x7,0x5,0x5,0x5}, {0x7,0x5,0x5,0x5,0x5}, {0x7,0x5,0x5,0x5,0x7},
+        {0x7,0x5,0x7,0x4,0x4}, {0x7,0x5,0x5,0x6,0x3}, {0x6,0x5,0x6,0x5,0x5},
+        {0x7,0x4,0x7,0x1,0x7}, {0x7,0x2,0x2,0x2,0x2}, {0x5,0x5,0x5,0x5,0x7},
+        {0x5,0x5,0x5,0x5,0x2}, {0x5,0x5,0x5,0x7,0x5}, {0x5,0x5,0x2,0x5,0x5},
+        {0x5,0x5,0x2,0x2,0x2}, {0x7,0x1,0x2,0x4,0x7},
     };
 
     if (ch < 'A' || ch > 'Z') return;
@@ -517,27 +597,20 @@ static void draw_viewmodel(void) {
 
     mesh_reset();
 
-    /* Greb */
     push_box(0.0f, -0.055f, 0.085f, 0.048f, 0.11f, 0.062f, 0.18f, 0.19f, 0.22f);
-    /* Ramme / underdel */
     push_box(0.0f, -0.005f, -0.02f, 0.054f, 0.032f, 0.24f, 0.24f, 0.26f, 0.29f);
-    /* Slæde */
     push_box(0.0f, 0.024f, -0.025f, 0.058f, 0.038f, 0.26f, 0.34f, 0.36f, 0.40f);
-    /* Løb */
     push_box(0.0f, 0.022f, -0.165f, 0.024f, 0.024f, 0.07f, 0.15f, 0.16f, 0.18f);
-    /* Sigtemidler */
     push_box(-0.016f, 0.048f, 0.075f, 0.008f, 0.014f, 0.014f, 0.85f, 0.88f, 0.92f);
     push_box( 0.016f, 0.048f, 0.075f, 0.008f, 0.014f, 0.014f, 0.85f, 0.88f, 0.92f);
     push_box( 0.0f,   0.049f, -0.135f, 0.008f, 0.016f, 0.014f, 0.95f, 0.35f, 0.22f);
 
-    /* "GEEFORCE" langs højre side af slæden */
     const char *label = "GEEFORCE";
     for (int i = 0; label[i] != '\0'; i++) {
         float lz = -0.115f + i * 0.024f;
         push_glyph_strip(0.031f, 0.025f, lz, 0.0046f, label[i], 0.86f, 0.90f, 0.95f);
     }
 
-    /* Mundingsglimt */
     if (player.muzzle_flash > 0.0f) {
         push_box(0.0f, 0.024f, -0.235f, 0.075f, 0.075f, 0.045f, 1.0f, 0.82f, 0.28f);
         push_box(0.0f, 0.024f, -0.265f, 0.035f, 0.13f,  0.025f, 1.0f, 0.94f, 0.55f);
@@ -601,7 +674,7 @@ static void draw_hud(void) {
     push_rect_2d(20, 14, 190, 22, 0.08f, 0.11f, 0.14f);
     push_rect_2d(20, 14, 20 + hp_frac * 170.0f, 22, hp_r, hp_g, hp_b);
 
-    float score_frac = (float)player.score / 800.0f;
+    float score_frac = (float)player.score / (NUM_TARGETS * 100.0f);
     if (score_frac > 1.0f) score_frac = 1.0f;
     push_rect_2d(20, 26, 190, 32, 0.08f, 0.11f, 0.14f);
     push_rect_2d(20, 26, 20 + score_frac * 170.0f, 32, 0.30f, 0.88f, 0.62f);
@@ -617,11 +690,11 @@ static void draw_hud(void) {
     }
 
     for (int i = 0; i < NUM_TARGETS; i++) {
-        float tx0 = 202.0f + i * 14.0f;
+        float tx0 = 202.0f + i * 13.0f;
         if (targets[i].hit) {
-            push_rect_2d(tx0, 14.0f, tx0 + 10.0f, 22.0f, 0.24f, 0.28f, 0.32f);
+            push_rect_2d(tx0, 14.0f, tx0 + 9.0f, 22.0f, 0.24f, 0.28f, 0.32f);
         } else {
-            push_rect_2d(tx0, 14.0f, tx0 + 10.0f, 22.0f, 0.88f, 0.28f, 0.24f);
+            push_rect_2d(tx0, 14.0f, tx0 + 9.0f, 22.0f, 0.88f, 0.28f, 0.24f);
         }
     }
 
@@ -706,7 +779,7 @@ int main(int argc, char *argv[]) {
         float right_x = cosf(yaw_r);
         float right_z = -sinf(yaw_r);
 
-        float move_speed = player.crouching ? 7.0f : 13.0f;
+        float move_speed = player.crouching ? 9.5f : 17.5f;
         float move_mag = sqrtf(lx * lx + ly * ly);
         if (move_mag > 1.0f) move_mag = 1.0f;
         float target_spread = player.grounded ? move_mag : (move_mag + 0.6f);
@@ -720,10 +793,10 @@ int main(int argc, char *argv[]) {
 
         resolve_world_collisions();
 
-        if (player.x < -46.0f) player.x = -46.0f;
-        if (player.x >  46.0f) player.x =  46.0f;
-        if (player.z < -56.0f) player.z = -56.0f;
-        if (player.z >  46.0f) player.z =  46.0f;
+        if (player.x < WORLD_MIN_X) player.x = WORLD_MIN_X;
+        if (player.x > WORLD_MAX_X) player.x = WORLD_MAX_X;
+        if (player.z < WORLD_MIN_Z) player.z = WORLD_MIN_Z;
+        if (player.z > WORLD_MAX_Z) player.z = WORLD_MAX_Z;
 
         float target_eye = player.crouching ? 1.05f : 2.0f;
         player.eye_height += (target_eye - player.eye_height) * 0.22f;
@@ -752,7 +825,7 @@ int main(int argc, char *argv[]) {
         float fov = DEG2RAD(current_fov);
         float top = tanf(fov * 0.5f) * 0.2f;
         float right = top * aspect;
-        glFrustum(-right, right, -top, top, 0.2f, 140.0f);
+        glFrustum(-right, right, -top, top, 0.2f, 240.0f);
 
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
@@ -761,6 +834,7 @@ int main(int argc, char *argv[]) {
         glTranslatef(-player.x, -player.y, -player.z);
 
         draw_ground();
+        draw_bounds_and_cover();
         draw_trees();
         draw_console_node();
         draw_targets();
