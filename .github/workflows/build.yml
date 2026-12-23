@@ -6,6 +6,12 @@ on:
     branches: [ main ]
 
 jobs:
+      - name: Install vitaShaRK
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          export PATH="$VITASDK/bin:$PATH"
+          git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
+          make -C /tmp/vitaShaRK install
   build:
     runs-on: ubuntu-latest
     container:
