@@ -21,12 +21,15 @@ add_executable(agent_vita
   main.c
 )
 
+target_link_options(agent_vita PRIVATE
+  -Wl,--wrap=sceDmacMemcpy
+)
+
 target_link_libraries(agent_vita
   -Wl,--start-group
   vitaGL
   vitashark
   SceShaccCg_stub
-  SceDmac_stub
   SceAudio_stub
   SceKernelThreadMgr_stub
   SceCtrl_stub
