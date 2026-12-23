@@ -1,19 +1,4 @@
-name: Build Agent Vita VPK
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [ main ]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    container:
-      image: vitasdk/vitasdk:latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install vitaShaRK
+        - name: Install vitaShaRK
         run: |
           set -e
           export VITASDK=/usr/local/vitasdk
@@ -23,31 +8,16 @@ jobs:
           fi
           rm -rf /tmp/vitaShaRK
           git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
+          ls -la /tmp/vitaShaRK
           if [ -f /tmp/vitaShaRK/Makefile.vita ]; then
-            make -C /tmp/vitaShaRK -f Makefile.vita install
+            make -C /tmp/vitaShaRK -f Makefile.vita install || make -C /tmp/vitaShaRK -f Makefile.vita
           elif [ -f /tmp/vitaShaRK/Makefile ]; then
-            make -C /tmp/vitaShaRK install
+            make -C /tmp/vitaShaRK install || make -C /tmp/vitaShaRK
           else
             cmake -S /tmp/vitaShaRK -B /tmp/vitaShaRK/build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
             cmake --build /tmp/vitaShaRK/build -j$(nproc)
-            cmake --install /tmp/vitaShaRK/build
+            cmake --install /tmp/vitaShaRK/build || true
           fi
-          find /tmp/vitaShaRK /usr/local/vitasdk -name "*shark*" 2>/dev/null || true
-
-      - name: Build VPK
-        run: |
-          set -e
-          export VITASDK=/usr/local/vitasdk
-          export PATH="$VITASDK/bin:$PATH"
-          rm -rf build agent_vita.vpk
-          mkdir -p build
-          cd build
-          cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
-          make -j$(nproc)
-          cp agent_vita.vpk ../
-
-      - name: Upload VPK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: agent_vita-vpk
-          path: agent_vita.vpk
+          find /tmp/vitaShaRK -name "*.a" -exec cp -v {} "$VITASDK/arm-vita-eabi/lib/" \;
+          find /tmp/vitaShaRK -name "*.h" -exec cp -v {} "$VITASDK/arm-vita-eabi/include/" \;
+          ls -la "$VITASDK/arm-vita-eabi/lib/"*shark* "$VITASDK/arm-vita-eabi/lib/"*vitaGL* 2>/dev/null || true
