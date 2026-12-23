@@ -257,7 +257,7 @@ static void init_audio(void) {
                                      SFX_RATE,
                                      SCE_AUDIO_OUT_MODE_STEREO);
     if (audio_port >= 0) {
-        int vols[2] = {SCE_AUDIO_VOLUME_MAX, SCE_AUDIO_VOLUME_MAX};
+        int vols[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
         sceAudioOutSetVolume(audio_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vols);
     }
 
@@ -1037,7 +1037,7 @@ int main(int argc, char *argv[]) {
 
     audio_running = false;
     if (audio_port >= 0) {
-        sceAudioOutRemovePort(audio_port);
+        sceAudioOutReleasePort(audio_port);
     }
     sceKernelExitProcess(0);
     return 0;
