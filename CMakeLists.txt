@@ -24,11 +24,12 @@ add_executable(agent_vita
 target_link_libraries(agent_vita
   vitaGL
   vitashaders
-  SceAudioOut_stub
+  SceAudioout_stub
   SceCtrl_stub
   SceDisplay_stub
   SceGxm_stub
-  SceKernel_stub
+  SceProcessmgr_stub
+  SceThreadmgr_stub
   ScePower_stub
   m
 )
