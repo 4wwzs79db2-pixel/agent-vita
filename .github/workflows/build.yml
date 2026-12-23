@@ -1,4 +1,4 @@
-        - name: Install vitaShaRK
+      - name: Install vitaShaRK
         run: |
           set -e
           export VITASDK=/usr/local/vitasdk
