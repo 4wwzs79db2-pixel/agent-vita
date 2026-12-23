@@ -51,12 +51,17 @@ typedef struct {
     float eye_height;
     float yaw;
     float pitch;
+    float health;
+    float max_health;
     float muzzle_flash;
     float action_flash;
+    float hitmarker_timer;
+    float move_spread;
     bool grounded;
     bool crouching;
     bool zoomed;
     int score;
+    int hits;
     int shots;
 } Player;
 
@@ -216,6 +221,8 @@ static void init_world(void) {
     player.y = player.eye_height;
     player.vel_y = 0.0f;
     player.z = 26.0f;
+    player.max_health = 100.0f;
+    player.health = 100.0f;
     player.grounded = true;
     player.crouching = false;
     player.zoomed = false;
@@ -398,9 +405,11 @@ static void fire_weapon(void) {
     if (best_idx >= 0) {
         if (!targets[best_idx].hit) {
             player.score += 100;
+            player.hits++;
         }
         targets[best_idx].hit = true;
         targets[best_idx].hit_timer = 3.5f;
+        player.hitmarker_timer = 0.18f;
     }
 }
 
@@ -446,40 +455,81 @@ static void draw_hud(void) {
     mesh_reset();
 
     if (player.zoomed) {
-        push_rect_2d(0, 0, SCREEN_W, 18, 0.05f, 0.08f, 0.12f);
-        push_rect_2d(0, SCREEN_H - 18, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
-        push_rect_2d(0, 0, 28, SCREEN_H, 0.05f, 0.08f, 0.12f);
-        push_rect_2d(SCREEN_W - 28, 0, SCREEN_W, SCREEN_H, 0.05f, 0.08f, 0.12f);
+        push_rect_2d(0, 0, SCREEN_W, 12, 0.03f, 0.05f, 0.08f);
+        push_rect_2d(0, SCREEN_H - 12, SCREEN_W, SCREEN_H, 0.03f, 0.05f, 0.08f);
+        push_rect_2d(0, 0, 22, SCREEN_H, 0.03f, 0.05f, 0.08f);
+        push_rect_2d(SCREEN_W - 22, 0, SCREEN_W, SCREEN_H, 0.03f, 0.05f, 0.08f);
+
+        push_rect_2d(36, 26, 76, 29, 0.45f, 0.85f, 0.92f);
+        push_rect_2d(36, 26, 39, 66, 0.45f, 0.85f, 0.92f);
+        push_rect_2d(SCREEN_W - 76, 26, SCREEN_W - 36, 29, 0.45f, 0.85f, 0.92f);
+        push_rect_2d(SCREEN_W - 39, 26, SCREEN_W - 36, 66, 0.45f, 0.85f, 0.92f);
+
+        push_rect_2d(cx - 1.5f, cy - 1.5f, cx + 1.5f, cy + 1.5f, 1.0f, 0.30f, 0.22f);
     }
 
-    float gap = player.zoomed ? 2.5f : 4.0f;
-    float len = player.zoomed ? 18.0f : 14.0f;
-    push_rect_2d(cx - len, cy - 1.5f, cx - gap, cy + 1.5f, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx + gap,  cy - 1.5f, cx + len, cy + 1.5f, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx - 1.5f, cy - len, cx + 1.5f, cy - gap, 1.0f, 0.92f, 0.25f);
-    push_rect_2d(cx - 1.5f, cy + gap,  cx + 1.5f, cy + len, 1.0f, 0.92f, 0.25f);
+    float spread = player.zoomed ? 0.0f : player.move_spread * 7.0f;
+    float gap = (player.zoomed ? 4.0f : 6.0f) + spread;
+    float len = (player.zoomed ? 16.0f : 13.0f) + spread * 0.4f;
+    push_rect_2d(cx - len, cy - 1.0f, cx - gap, cy + 1.0f, 0.95f, 0.96f, 0.98f);
+    push_rect_2d(cx + gap,  cy - 1.0f, cx + len, cy + 1.0f, 0.95f, 0.96f, 0.98f);
+    push_rect_2d(cx - 1.0f, cy - len, cx + 1.0f, cy - gap, 0.95f, 0.96f, 0.98f);
+    push_rect_2d(cx - 1.0f, cy + gap,  cx + 1.0f, cy + len, 0.95f, 0.96f, 0.98f);
+
+    if (player.hitmarker_timer > 0.0f) {
+        float hm_gap = 5.0f;
+        float hm_len = 12.0f;
+        push_rect_2d(cx - hm_len, cy - hm_len, cx - hm_gap, cy - hm_gap, 1.0f, 0.28f, 0.22f);
+        push_rect_2d(cx + hm_gap, cy - hm_len, cx + hm_len, cy - hm_gap, 1.0f, 0.28f, 0.22f);
+        push_rect_2d(cx - hm_len, cy + hm_gap, cx - hm_gap, cy + hm_len, 1.0f, 0.28f, 0.22f);
+        push_rect_2d(cx + hm_gap, cy + hm_gap, cx + hm_len, cy + hm_len, 1.0f, 0.28f, 0.22f);
+    }
 
     if (player.muzzle_flash > 0.0f) {
-        push_vertex(cx + 110, SCREEN_H - 95, 0.0f, 1.0f, 0.78f, 0.20f);
-        push_vertex(cx + 75,  SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
-        push_vertex(cx + 150, SCREEN_H - 30, 0.0f, 1.0f, 0.78f, 0.20f);
+        push_vertex(cx + 135, SCREEN_H - 125, 0.0f, 1.0f, 0.82f, 0.30f);
+        push_vertex(cx + 105, SCREEN_H - 65,  0.0f, 1.0f, 0.82f, 0.30f);
+        push_vertex(cx + 168, SCREEN_H - 65,  0.0f, 1.0f, 0.82f, 0.30f);
     }
 
-    float bar_w = (player.score / 800.0f) * 200.0f;
-    if (bar_w > 200.0f) bar_w = 200.0f;
-    push_rect_2d(18, 18, 222, 34, 0.15f, 0.15f, 0.18f);
-    push_rect_2d(20, 20, 20 + bar_w, 32, 0.20f, 0.85f, 0.35f);
+    float hp_max = (player.max_health > 0.0f) ? player.max_health : 100.0f;
+    float hp_frac = player.health / hp_max;
+    if (hp_frac < 0.0f) hp_frac = 0.0f;
+    if (hp_frac > 1.0f) hp_frac = 1.0f;
+    float hp_r = (hp_frac > 0.5f) ? 0.20f : ((hp_frac > 0.25f) ? 0.95f : 0.92f);
+    float hp_g = (hp_frac > 0.5f) ? 0.86f : ((hp_frac > 0.25f) ? 0.72f : 0.24f);
+    float hp_b = (hp_frac > 0.5f) ? 0.48f : 0.20f;
+    push_rect_2d(20, 14, 190, 22, 0.08f, 0.11f, 0.14f);
+    push_rect_2d(20, 14, 20 + hp_frac * 170.0f, 22, hp_r, hp_g, hp_b);
+
+    float score_frac = (float)player.score / 800.0f;
+    if (score_frac > 1.0f) score_frac = 1.0f;
+    push_rect_2d(20, 26, 190, 32, 0.08f, 0.11f, 0.14f);
+    push_rect_2d(20, 26, 20 + score_frac * 170.0f, 32, 0.30f, 0.88f, 0.62f);
 
     if (player.crouching) {
-        push_rect_2d(18, 44, 78, 56, 0.95f, 0.75f, 0.18f);
+        push_rect_2d(20, 38, 56, 42, 0.92f, 0.72f, 0.24f);
     }
-    if (player.action_flash > 0.0f) {
-        push_rect_2d(86, 44, 156, 56, 0.15f, 0.90f, 0.95f);
-    } else if (console_node.active) {
-        push_rect_2d(86, 44, 126, 56, 0.15f, 0.72f, 0.82f);
+    if (player.action_flash > 0.0f || console_node.active) {
+        push_rect_2d(62, 38, 108, 42, 0.22f, 0.85f, 0.95f);
     }
     if (player.zoomed) {
-        push_rect_2d(164, 44, 222, 56, 0.30f, 0.65f, 1.0f);
+        push_rect_2d(114, 38, 154, 42, 0.55f, 0.78f, 1.0f);
+    }
+
+    for (int i = 0; i < NUM_TARGETS; i++) {
+        float tx0 = 202.0f + i * 14.0f;
+        if (targets[i].hit) {
+            push_rect_2d(tx0, 14.0f, tx0 + 10.0f, 22.0f, 0.24f, 0.28f, 0.32f);
+        } else {
+            push_rect_2d(tx0, 14.0f, tx0 + 10.0f, 22.0f, 0.88f, 0.28f, 0.24f);
+        }
+    }
+
+    float cdx = player.x - console_node.x;
+    float cdz = player.z - console_node.z;
+    float cdist = sqrtf(cdx * cdx + cdz * cdz);
+    if (cdist <= console_node.radius) {
+        push_rect_2d(SCREEN_W - 64, 14, SCREEN_W - 20, 22, 0.22f, 0.90f, 0.95f);
     }
 
     mesh_flush();
@@ -511,6 +561,7 @@ int main(int argc, char *argv[]) {
         if (fire_cooldown > 0.0f) fire_cooldown -= dt;
         if (player.muzzle_flash > 0.0f) player.muzzle_flash -= dt;
         if (player.action_flash > 0.0f) player.action_flash -= dt;
+        if (player.hitmarker_timer > 0.0f) player.hitmarker_timer -= dt;
 
         if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
             init_world();
@@ -552,6 +603,11 @@ int main(int argc, char *argv[]) {
         float right_z = -sinf(yaw_r);
 
         float move_speed = player.crouching ? 7.0f : 13.0f;
+        float move_mag = sqrtf(lx * lx + ly * ly);
+        if (move_mag > 1.0f) move_mag = 1.0f;
+        float target_spread = player.grounded ? move_mag : (move_mag + 0.6f);
+        player.move_spread += (target_spread - player.move_spread) * 0.20f;
+
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
         player.z += (fwd_z * (-ly) + right_z * lx) * move_speed * dt;
 
