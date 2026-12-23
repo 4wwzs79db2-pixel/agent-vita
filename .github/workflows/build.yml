@@ -20,6 +20,7 @@ jobs:
           rm -rf build agent_vita.vpk
           mkdir -p build
           ls /usr/local/vitasdk/arm-vita-eabi/lib/libSceAudio* /usr/local/vitasdk/arm-vita-eabi/lib/libSce*Thread* 2>/dev/null || true
+          find /usr/local/vitasdk -name "*shark*" -o -name "*Shacc*" -o -name "*vitaGL*" 2>/dev/null || true
           cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
