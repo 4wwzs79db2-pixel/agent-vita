@@ -1,7 +1,26 @@
+name: Build Agent Vita VPK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk:latest
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Install vitaShaRK
         run: |
+          set -e
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
+          if ! command -v git >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends git ca-certificates make cmake
+          fi
           rm -rf /tmp/vitaShaRK
           git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
           if [ -f /tmp/vitaShaRK/Makefile.vita ]; then
@@ -14,3 +33,21 @@
             cmake --install /tmp/vitaShaRK/build
           fi
           find /tmp/vitaShaRK /usr/local/vitasdk -name "*shark*" 2>/dev/null || true
+
+      - name: Build VPK
+        run: |
+          set -e
+          export VITASDK=/usr/local/vitasdk
+          export PATH="$VITASDK/bin:$PATH"
+          rm -rf build agent_vita.vpk
+          mkdir -p build
+          cd build
+          cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
+          make -j$(nproc)
+          cp agent_vita.vpk ../
+
+      - name: Upload VPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent_vita-vpk
+          path: agent_vita.vpk
