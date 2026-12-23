@@ -6,12 +6,6 @@ on:
     branches: [ main ]
 
 jobs:
-      - name: Install vitaShaRK
-        run: |
-          export VITASDK=/usr/local/vitasdk
-          export PATH="$VITASDK/bin:$PATH"
-          git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
-          make -C /tmp/vitaShaRK install
   build:
     runs-on: ubuntu-latest
     container:
@@ -19,14 +13,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install vitaShaRK
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          export PATH="$VITASDK/bin:$PATH"
+          rm -rf /tmp/vitaShaRK
+          git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git /tmp/vitaShaRK
+          if [ -f /tmp/vitaShaRK/Makefile.vita ]; then
+            make -C /tmp/vitaShaRK -f Makefile.vita install
+          elif [ -f /tmp/vitaShaRK/Makefile ]; then
+            make -C /tmp/vitaShaRK install
+          else
+            cmake -S /tmp/vitaShaRK -B /tmp/vitaShaRK/build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
+            cmake --build /tmp/vitaShaRK/build -j$(nproc)
+            cmake --install /tmp/vitaShaRK/build
+          fi
+
       - name: Build VPK
         run: |
           export VITASDK=/usr/local/vitasdk
           export PATH="$VITASDK/bin:$PATH"
           rm -rf build agent_vita.vpk
           mkdir -p build
-          ls /usr/local/vitasdk/arm-vita-eabi/lib/libSceAudio* /usr/local/vitasdk/arm-vita-eabi/lib/libSce*Thread* 2>/dev/null || true
-          find /usr/local/vitasdk -name "*shark*" -o -name "*Shacc*" -o -name "*vitaGL*" 2>/dev/null || true
           cd build
           cmake -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake ..
           make -j$(nproc)
