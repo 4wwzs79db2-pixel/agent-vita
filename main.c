@@ -1,8 +1,11 @@
+#include <psp2/audioout.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 #include <vitaGL.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
 __attribute__((weak)) int sceShaccCgExtEnableExtensions(void) {
@@ -30,6 +33,9 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define PLAYER_RADIUS 0.65f
 #define CONSOLE_RADIUS 0.95f
 #define TARGET_POST_RADIUS 0.35f
+
+#define AUDIO_SAMPLE_RATE 48000
+#define AUDIO_GRAIN 1024
 
 typedef struct {
     float x, z;
@@ -84,16 +90,164 @@ typedef struct {
     bool active;
 } ConsoleNode;
 
+typedef struct {
+    int audio_port;
+    SceUID thread_id;
+    volatile int running;
+    volatile float shot_env;
+    volatile float hit_env;
+    volatile float console_env;
+    volatile float console_freq;
+    unsigned int noise_seed;
+    float hit_phase;
+    float console_phase;
+} AudioEngine;
+
 static Tree trees[NUM_TREES];
 static CoverBox covers[NUM_COVERS];
 static Target targets[NUM_TARGETS];
 static Player player;
 static ConsoleNode console_node;
 static float world_time = 0.0f;
+static AudioEngine audio_engine;
 
 static float vert_buf[MAX_VERTS * 3];
 static float color_buf[MAX_VERTS * 3];
 static int vert_count = 0;
+
+static float fast_noise(unsigned int *seed) {
+    *seed = (*seed) * 1664525u + 1013904223u;
+    return (((*seed) >> 8) & 0xFFFF) / 32768.0f - 1.0f;
+}
+
+static int audio_thread_entry(SceSize args, void *argp) {
+    (void)args;
+    (void)argp;
+
+    int16_t buf[AUDIO_GRAIN * 2];
+
+    while (audio_engine.running) {
+        if (audio_engine.audio_port < 0) {
+            sceKernelDelayThread(10000);
+            continue;
+        }
+
+        float shot_env = audio_engine.shot_env;
+        float hit_env = audio_engine.hit_env;
+        float console_env = audio_engine.console_env;
+        float console_freq = audio_engine.console_freq;
+
+        for (int i = 0; i < AUDIO_GRAIN; i++) {
+            float sample = 0.0f;
+
+            if (shot_env > 0.0005f) {
+                float noise = fast_noise(&audio_engine.noise_seed);
+                sample += noise * shot_env * 0.55f;
+                shot_env *= 0.99935f;
+            }
+
+            if (hit_env > 0.0005f) {
+                sample += sinf(audio_engine.hit_phase) * hit_env * 0.35f;
+                audio_engine.hit_phase += (2.0f * 3.14159265f * 1350.0f) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.hit_phase > 6.2831853f) audio_engine.hit_phase -= 6.2831853f;
+                hit_env *= 0.9986f;
+            }
+
+            if (console_env > 0.0005f) {
+                sample += sinf(audio_engine.console_phase) * console_env * 0.25f;
+                audio_engine.console_phase += (2.0f * 3.14159265f * console_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.console_phase > 6.2831853f) audio_engine.console_phase -= 6.2831853f;
+                console_env *= 0.9992f;
+            }
+
+            if (sample > 1.0f) sample = 1.0f;
+            if (sample < -1.0f) sample = -1.0f;
+
+            int16_t s = (int16_t)(sample * 14000.0f);
+            buf[i * 2 + 0] = s;
+            buf[i * 2 + 1] = s;
+        }
+
+        audio_engine.shot_env = shot_env;
+        audio_engine.hit_env = hit_env;
+        audio_engine.console_env = console_env;
+
+        sceAudioOutOutput(audio_engine.audio_port, buf);
+    }
+
+    return sceKernelExitDeleteThread(0);
+}
+
+static void audio_init(void) {
+    memset(&audio_engine, 0, sizeof(audio_engine));
+    audio_engine.noise_seed = 0x5A17C0DEu;
+    audio_engine.console_freq = 660.0f;
+
+    audio_engine.audio_port = sceAudioOutOpenPort(
+        SCE_AUDIO_OUT_PORT_TYPE_BGM,
+        AUDIO_GRAIN,
+        AUDIO_SAMPLE_RATE,
+        SCE_AUDIO_OUT_MODE_STEREO
+    );
+
+    if (audio_engine.audio_port < 0) {
+        return;
+    }
+
+    int vols[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
+    sceAudioOutSetVolume(
+        audio_engine.audio_port,
+        SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH,
+        vols
+    );
+
+    audio_engine.running = 1;
+    audio_engine.thread_id = sceKernelCreateThread(
+        "agent_audio_thread",
+        audio_thread_entry,
+        0x10000100,
+        0x4000,
+        0,
+        0,
+        NULL
+    );
+
+    if (audio_engine.thread_id >= 0) {
+        sceKernelStartThread(audio_engine.thread_id, 0, NULL);
+    } else {
+        audio_engine.running = 0;
+        sceAudioOutReleasePort(audio_engine.audio_port);
+        audio_engine.audio_port = -1;
+    }
+}
+
+static void audio_shutdown(void) {
+    audio_engine.running = 0;
+    if (audio_engine.thread_id >= 0) {
+        sceKernelWaitThreadEnd(audio_engine.thread_id, NULL, NULL);
+        sceKernelDeleteThread(audio_engine.thread_id);
+        audio_engine.thread_id = -1;
+    }
+    if (audio_engine.audio_port >= 0) {
+        sceAudioOutReleasePort(audio_engine.audio_port);
+        audio_engine.audio_port = -1;
+    }
+}
+
+static void audio_play_shot(void) {
+    audio_engine.shot_env = 1.0f;
+}
+
+static void audio_play_hit(void) {
+    audio_engine.hit_env = 1.0f;
+    audio_engine.hit_phase = 0.0f;
+}
+
+static void audio_play_console(bool active) {
+    audio_engine.console_freq = active ? 880.0f : 440.0f;
+    audio_engine.console_env = 0.9f;
+    audio_engine.console_phase = 0.0f;
+}
 
 static void mesh_reset(void) {
     vert_count = 0;
@@ -469,6 +623,7 @@ static void fire_weapon(void) {
     player.shots++;
     player.muzzle_flash = 0.08f;
     player.recoil = 1.0f;
+    audio_play_shot();
 
     float yaw_r = DEG2RAD(player.yaw);
     float pitch_r = DEG2RAD(player.pitch);
@@ -511,6 +666,7 @@ static void fire_weapon(void) {
         targets[best_idx].hit = true;
         targets[best_idx].hit_timer = 3.5f;
         player.hitmarker_timer = 0.18f;
+        audio_play_hit();
     }
 }
 
@@ -522,6 +678,7 @@ static void activate_nearby(void) {
     if (dist <= console_node.radius) {
         console_node.active = !console_node.active;
         player.action_flash = 0.35f;
+        audio_play_console(console_node.active);
         if (console_node.active) {
             for (int i = 0; i < NUM_TARGETS; i++) {
                 targets[i].hit = false;
@@ -721,6 +878,7 @@ int main(int argc, char *argv[]) {
     glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
 
     init_world();
+    audio_init();
 
     SceCtrlData pad, prev_pad;
     memset(&prev_pad, 0, sizeof(prev_pad));
@@ -845,6 +1003,7 @@ int main(int argc, char *argv[]) {
         prev_pad = pad;
     }
 
+    audio_shutdown();
     sceKernelExitProcess(0);
     return 0;
 }
