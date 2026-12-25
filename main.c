@@ -94,13 +94,29 @@ typedef struct {
     int audio_port;
     SceUID thread_id;
     volatile int running;
+
     volatile float shot_env;
+    volatile float punch_env;
     volatile float hit_env;
     volatile float console_env;
     volatile float console_freq;
+    volatile float jump_env;
+    volatile float crouch_env;
+    volatile float land_env;
+
     unsigned int noise_seed;
+    float punch_phase;
+    float punch_freq;
+    float noise_lp;
     float hit_phase;
     float console_phase;
+    float jump_phase;
+    float jump_freq;
+    float crouch_phase;
+    float crouch_freq;
+    float land_phase;
+    float land_freq;
+    float land_lp;
 } AudioEngine;
 
 static Tree trees[NUM_TREES];
@@ -133,19 +149,69 @@ static int audio_thread_entry(SceSize args, void *argp) {
         }
 
         float shot_env = audio_engine.shot_env;
+        float punch_env = audio_engine.punch_env;
+        float punch_freq = audio_engine.punch_freq;
+        float noise_lp = audio_engine.noise_lp;
         float hit_env = audio_engine.hit_env;
         float console_env = audio_engine.console_env;
         float console_freq = audio_engine.console_freq;
+        float jump_env = audio_engine.jump_env;
+        float jump_freq = audio_engine.jump_freq;
+        float crouch_env = audio_engine.crouch_env;
+        float crouch_freq = audio_engine.crouch_freq;
+        float land_env = audio_engine.land_env;
+        float land_freq = audio_engine.land_freq;
+        float land_lp = audio_engine.land_lp;
 
         for (int i = 0; i < AUDIO_GRAIN; i++) {
             float sample = 0.0f;
 
-            if (shot_env > 0.0005f) {
-                float noise = fast_noise(&audio_engine.noise_seed);
-                sample += noise * shot_env * 0.55f;
-                shot_env *= 0.99935f;
+            /* Skud: dybt punch + lavpas-støj */
+            if (punch_env > 0.0005f) {
+                sample += sinf(audio_engine.punch_phase) * punch_env * 0.85f;
+                audio_engine.punch_phase += (2.0f * 3.14159265f * punch_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.punch_phase > 6.2831853f) audio_engine.punch_phase -= 6.2831853f;
+                punch_freq = 42.0f + (punch_freq - 42.0f) * 0.9965f;
+                punch_env *= 0.9988f;
             }
 
+            if (shot_env > 0.0005f) {
+                float raw_noise = fast_noise(&audio_engine.noise_seed);
+                noise_lp += (raw_noise - noise_lp) * 0.28f;
+                sample += noise_lp * shot_env * 0.95f;
+                shot_env *= 0.99962f;
+            }
+
+            /* Hop: kort opadgående pitch-svirp */
+            if (jump_env > 0.0005f) {
+                sample += sinf(audio_engine.jump_phase) * jump_env * 0.22f;
+                audio_engine.jump_phase += (2.0f * 3.14159265f * jump_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.jump_phase > 6.2831853f) audio_engine.jump_phase -= 6.2831853f;
+                jump_freq += 2.2f;
+                jump_env *= 0.9985f;
+            }
+
+            /* Duk: blød, dæmpet svirp ned eller op */
+            if (crouch_env > 0.0005f) {
+                sample += sinf(audio_engine.crouch_phase) * crouch_env * 0.16f;
+                audio_engine.crouch_phase += (2.0f * 3.14159265f * crouch_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.crouch_phase > 6.2831853f) audio_engine.crouch_phase -= 6.2831853f;
+                crouch_env *= 0.9982f;
+            }
+
+            /* Landing: lille tungt bump i gulvet */
+            if (land_env > 0.0005f) {
+                float raw_noise = fast_noise(&audio_engine.noise_seed);
+                land_lp += (raw_noise - land_lp) * 0.08f;
+                float thud = sinf(audio_engine.land_phase) * 0.85f + land_lp * 0.35f;
+                sample += thud * land_env * 0.55f;
+                audio_engine.land_phase += (2.0f * 3.14159265f * land_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.land_phase > 6.2831853f) audio_engine.land_phase -= 6.2831853f;
+                land_freq = 36.0f + (land_freq - 36.0f) * 0.994f;
+                land_env *= 0.9978f;
+            }
+
+            /* Hitmarker */
             if (hit_env > 0.0005f) {
                 sample += sinf(audio_engine.hit_phase) * hit_env * 0.35f;
                 audio_engine.hit_phase += (2.0f * 3.14159265f * 1350.0f) / AUDIO_SAMPLE_RATE;
@@ -153,6 +219,7 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 hit_env *= 0.9986f;
             }
 
+            /* Konsol-bip */
             if (console_env > 0.0005f) {
                 sample += sinf(audio_engine.console_phase) * console_env * 0.25f;
                 audio_engine.console_phase += (2.0f * 3.14159265f * console_freq) / AUDIO_SAMPLE_RATE;
@@ -160,17 +227,24 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 console_env *= 0.9992f;
             }
 
-            if (sample > 1.0f) sample = 1.0f;
-            if (sample < -1.0f) sample = -1.0f;
-
-            int16_t s = (int16_t)(sample * 14000.0f);
+            sample = tanhf(sample * 1.45f);
+            int16_t s = (int16_t)(sample * 18000.0f);
             buf[i * 2 + 0] = s;
             buf[i * 2 + 1] = s;
         }
 
         audio_engine.shot_env = shot_env;
+        audio_engine.punch_env = punch_env;
+        audio_engine.punch_freq = punch_freq;
+        audio_engine.noise_lp = noise_lp;
         audio_engine.hit_env = hit_env;
         audio_engine.console_env = console_env;
+        audio_engine.jump_env = jump_env;
+        audio_engine.jump_freq = jump_freq;
+        audio_engine.crouch_env = crouch_env;
+        audio_engine.land_env = land_env;
+        audio_engine.land_freq = land_freq;
+        audio_engine.land_lp = land_lp;
 
         sceAudioOutOutput(audio_engine.audio_port, buf);
     }
@@ -182,6 +256,10 @@ static void audio_init(void) {
     memset(&audio_engine, 0, sizeof(audio_engine));
     audio_engine.noise_seed = 0x5A17C0DEu;
     audio_engine.console_freq = 660.0f;
+    audio_engine.punch_freq = 195.0f;
+    audio_engine.jump_freq = 170.0f;
+    audio_engine.crouch_freq = 140.0f;
+    audio_engine.land_freq = 115.0f;
 
     audio_engine.audio_port = sceAudioOutOpenPort(
         SCE_AUDIO_OUT_PORT_TYPE_BGM,
@@ -236,6 +314,9 @@ static void audio_shutdown(void) {
 
 static void audio_play_shot(void) {
     audio_engine.shot_env = 1.0f;
+    audio_engine.punch_env = 1.0f;
+    audio_engine.punch_freq = 195.0f;
+    audio_engine.punch_phase = 0.0f;
 }
 
 static void audio_play_hit(void) {
@@ -247,6 +328,26 @@ static void audio_play_console(bool active) {
     audio_engine.console_freq = active ? 880.0f : 440.0f;
     audio_engine.console_env = 0.9f;
     audio_engine.console_phase = 0.0f;
+}
+
+static void audio_play_jump(void) {
+    audio_engine.jump_freq = 170.0f;
+    audio_engine.jump_phase = 0.0f;
+    audio_engine.jump_env = 0.85f;
+}
+
+static void audio_play_crouch(bool crouching) {
+    audio_engine.crouch_freq = crouching ? 120.0f : 210.0f;
+    audio_engine.crouch_phase = 0.0f;
+    audio_engine.crouch_env = 0.85f;
+}
+
+static void audio_play_land(float impact_scale) {
+    if (impact_scale < 0.25f) impact_scale = 0.25f;
+    if (impact_scale > 1.0f) impact_scale = 1.0f;
+    audio_engine.land_freq = 115.0f;
+    audio_engine.land_phase = 0.0f;
+    audio_engine.land_env = impact_scale;
 }
 
 static void mesh_reset(void) {
@@ -904,6 +1005,7 @@ int main(int argc, char *argv[]) {
 
         if ((pad.buttons & SCE_CTRL_TRIANGLE) && !(prev_pad.buttons & SCE_CTRL_TRIANGLE)) {
             player.crouching = !player.crouching;
+            audio_play_crouch(player.crouching);
         }
 
         if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
@@ -914,6 +1016,7 @@ int main(int argc, char *argv[]) {
             player.vel_y = 8.2f;
             player.grounded = false;
             player.crouching = false;
+            audio_play_jump();
         }
 
         player.zoomed = (pad.buttons & SCE_CTRL_LTRIGGER) != 0;
@@ -959,12 +1062,19 @@ int main(int argc, char *argv[]) {
         float target_eye = player.crouching ? 1.05f : 2.0f;
         player.eye_height += (target_eye - player.eye_height) * 0.22f;
 
+        float pre_land_vel_y = player.vel_y;
+        bool was_grounded = player.grounded;
+
         player.vel_y -= 22.0f * dt;
         player.y += player.vel_y * dt;
         if (player.y <= player.eye_height) {
             player.y = player.eye_height;
             player.vel_y = 0.0f;
             player.grounded = true;
+            if (!was_grounded) {
+                float impact = fabsf(pre_land_vel_y) / 9.5f;
+                audio_play_land(impact);
+            }
         }
 
         if ((pad.buttons & SCE_CTRL_RTRIGGER) && fire_cooldown <= 0.0f) {
