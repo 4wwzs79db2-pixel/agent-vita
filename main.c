@@ -28,11 +28,14 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define DAM_MIN_Z -118.0f
 #define DAM_MAX_Z  68.0f
 
-#define NUM_WALLS 18
+#define NUM_WALLS 16
+#define NUM_PLATFORMS 6
 #define NUM_TARGETS 10
 #define MAX_VERTS 32768
 #define PLAYER_RADIUS 0.65f
 #define CONSOLE_RADIUS 4.8f
+#define GATE_INTERACT_DIST 2.8f
+#define GATE_AUTOCLOSE_DIST 4.6f
 
 #define AUDIO_SAMPLE_RATE 48000
 #define AUDIO_GRAIN 1024
@@ -43,6 +46,13 @@ typedef struct {
     float r, g, b;
     bool solid;
 } WallBox;
+
+typedef struct {
+    float x, z;
+    float sx, sz;
+    float top_y;
+    float r, g, b;
+} PlatformBox;
 
 typedef struct {
     float base_x, base_y, z;
@@ -85,13 +95,17 @@ typedef struct {
 } ConsoleNode;
 
 typedef struct {
+    const char *name;
     float base_x, y, z;
     float slide_offset;
-    float open_target;
+    float slide_max;
     float width;
     float height;
     float thickness;
-} SlidingDoor;
+    float trigger_radius;
+    bool is_open;
+    bool was_open;
+} SlidingGate;
 
 typedef struct {
     int audio_port;
@@ -106,6 +120,8 @@ typedef struct {
     volatile float jump_env;
     volatile float crouch_env;
     volatile float land_env;
+    volatile float door_env;
+    volatile float door_freq;
 
     unsigned int noise_seed;
     float punch_phase;
@@ -120,13 +136,16 @@ typedef struct {
     float land_phase;
     float land_freq;
     float land_lp;
+    float door_phase;
+    float door_lp;
 } AudioEngine;
 
 static WallBox walls[NUM_WALLS];
+static PlatformBox platforms[NUM_PLATFORMS];
 static Target targets[NUM_TARGETS];
 static Player player;
 static ConsoleNode console_node;
-static SlidingDoor north_door;
+static SlidingGate gates[2];
 static float world_time = 0.0f;
 static AudioEngine audio_engine;
 
@@ -165,6 +184,9 @@ static int audio_thread_entry(SceSize args, void *argp) {
         float land_env = audio_engine.land_env;
         float land_freq = audio_engine.land_freq;
         float land_lp = audio_engine.land_lp;
+        float door_env = audio_engine.door_env;
+        float door_freq = audio_engine.door_freq;
+        float door_lp = audio_engine.door_lp;
 
         for (int i = 0; i < AUDIO_GRAIN; i++) {
             float sample = 0.0f;
@@ -210,6 +232,17 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 land_env *= 0.9978f;
             }
 
+            if (door_env > 0.0005f) {
+                float raw_noise = fast_noise(&audio_engine.noise_seed);
+                door_lp += (raw_noise - door_lp) * 0.12f;
+                float rumble = sinf(audio_engine.door_phase) * 0.65f + door_lp * 0.55f;
+                sample += rumble * door_env * 0.48f;
+                audio_engine.door_phase += (2.0f * 3.14159265f * door_freq) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.door_phase > 6.2831853f) audio_engine.door_phase -= 6.2831853f;
+                door_freq = 58.0f + (door_freq - 58.0f) * 0.9975f;
+                door_env *= 0.99945f;
+            }
+
             if (hit_env > 0.0005f) {
                 sample += sinf(audio_engine.hit_phase) * hit_env * 0.35f;
                 audio_engine.hit_phase += (2.0f * 3.14159265f * 1350.0f) / AUDIO_SAMPLE_RATE;
@@ -242,6 +275,9 @@ static int audio_thread_entry(SceSize args, void *argp) {
         audio_engine.land_env = land_env;
         audio_engine.land_freq = land_freq;
         audio_engine.land_lp = land_lp;
+        audio_engine.door_env = door_env;
+        audio_engine.door_freq = door_freq;
+        audio_engine.door_lp = door_lp;
 
         sceAudioOutOutput(audio_engine.audio_port, buf);
     }
@@ -257,6 +293,7 @@ static void audio_init(void) {
     audio_engine.jump_freq = 170.0f;
     audio_engine.crouch_freq = 140.0f;
     audio_engine.land_freq = 115.0f;
+    audio_engine.door_freq = 92.0f;
 
     audio_engine.audio_port = sceAudioOutOpenPort(
         SCE_AUDIO_OUT_PORT_TYPE_BGM,
@@ -342,6 +379,12 @@ static void audio_play_land(float impact_scale) {
     audio_engine.land_freq = 115.0f;
     audio_engine.land_phase = 0.0f;
     audio_engine.land_env = impact_scale;
+}
+
+static void audio_play_door(bool opening) {
+    audio_engine.door_freq = opening ? 110.0f : 72.0f;
+    audio_engine.door_phase = 0.0f;
+    audio_engine.door_env = 0.90f;
 }
 
 static void mesh_reset(void) {
@@ -431,7 +474,37 @@ static void push_out_box(float wx, float wz, float sx, float sz) {
     }
 }
 
+static float get_platform_height_at(float x, float z) {
+    float best = 0.0f;
+    for (int i = 0; i < NUM_PLATFORMS; i++) {
+        const PlatformBox *p = &platforms[i];
+        float hx = p->sx * 0.5f + PLAYER_RADIUS * 0.35f;
+        float hz = p->sz * 0.5f + PLAYER_RADIUS * 0.35f;
+        if (fabsf(x - p->x) <= hx && fabsf(z - p->z) <= hz) {
+            if (p->top_y > best) best = p->top_y;
+        }
+    }
+    return best;
+}
+
+static float get_ground_height_at(float x, float z) {
+    float base_y = 0.0f;
+
+    if (z >= 18.0f && z <= 28.0f && fabsf(x) <= 7.0f) {
+        float t = (z - 18.0f) / 10.0f;
+        base_y = -1.2f + t * 1.2f;
+    } else if (z > 28.0f && z <= 46.0f && fabsf(x) <= 9.5f) {
+        base_y = -1.2f;
+    }
+
+    float plat_y = get_platform_height_at(x, z);
+    if (plat_y > base_y) base_y = plat_y;
+    return base_y;
+}
+
 static void resolve_wall_collisions(void) {
+    float feet_y = player.y - player.eye_height;
+
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < NUM_WALLS; i++) {
             const WallBox *w = &walls[i];
@@ -439,41 +512,67 @@ static void resolve_wall_collisions(void) {
             push_out_box(w->x, w->z, w->sx, w->sz);
         }
 
-        /* Kollision mod glidende nord-dør når den ikke er helt åben */
-        if (north_door.slide_offset < north_door.open_target * 0.80f) {
-            float door_x = north_door.base_x + north_door.slide_offset;
-            push_out_box(door_x, north_door.z, north_door.width, north_door.thickness);
+        for (int i = 0; i < NUM_PLATFORMS; i++) {
+            const PlatformBox *p = &platforms[i];
+            if (feet_y < p->top_y - 0.35f) {
+                push_out_box(p->x, p->z, p->sx, p->sz);
+            }
+        }
+
+        for (int g = 0; g < 2; g++) {
+            const SlidingGate *gate = &gates[g];
+            if (gate->slide_offset < gate->slide_max * 0.85f) {
+                float gx = gate->base_x + gate->slide_offset;
+                push_out_box(gx, gate->z, gate->width, gate->thickness);
+            }
         }
     }
 }
 
-static void update_dam_door(float dt) {
-    north_door.open_target = console_node.active ? 6.2f : 0.0f;
-    float speed = 4.2f;
-    if (north_door.slide_offset < north_door.open_target) {
-        north_door.slide_offset += speed * dt;
-        if (north_door.slide_offset > north_door.open_target) {
-            north_door.slide_offset = north_door.open_target;
-        }
-    } else if (north_door.slide_offset > north_door.open_target) {
-        north_door.slide_offset -= speed * dt;
-        if (north_door.slide_offset < north_door.open_target) {
-            north_door.slide_offset = north_door.open_target;
+static void activate_nearby_gate(void) {
+    for (int g = 0; g < 2; g++) {
+        SlidingGate *gate = &gates[g];
+        float dx = player.x - gate->base_x;
+        float dz = player.z - gate->z;
+        float dist = sqrtf(dx * dx + dz * dz);
+
+        if (dist <= gate->trigger_radius) {
+            gate->is_open = !gate->is_open;
+            if (gate->is_open != gate->was_open) {
+                audio_play_door(gate->is_open);
+                gate->was_open = gate->is_open;
+            }
+            player.action_flash = 0.25f;
+            break;
         }
     }
 }
 
-static float get_ground_height_at(float x, float z) {
-    /* Rampe/trappe ned mod syd-terrasse ved Z = 18..28 */
-    if (z >= 18.0f && z <= 28.0f && fabsf(x) <= 6.5f) {
-        float t = (z - 18.0f) / 10.0f;
-        return -1.4f + t * 1.4f;
+static void update_gates(float dt) {
+    for (int g = 0; g < 2; g++) {
+        SlidingGate *gate = &gates[g];
+        float dx = player.x - gate->base_x;
+        float dz = player.z - gate->z;
+        float dist = sqrtf(dx * dx + dz * dz);
+
+        if (gate->is_open && dist > GATE_AUTOCLOSE_DIST) {
+            gate->is_open = false;
+            if (gate->is_open != gate->was_open) {
+                audio_play_door(false);
+                gate->was_open = false;
+            }
+        }
+
+        float target = gate->is_open ? gate->slide_max : 0.0f;
+        float speed = 4.6f;
+        if (gate->slide_offset < target) {
+            gate->slide_offset += speed * dt;
+            if (gate->slide_offset > target) gate->slide_offset = target;
+        } else if (gate->slide_offset > target) {
+            gate->slide_offset -= speed * dt;
+            if (gate->slide_offset < target) gate->slide_offset = target;
+        }
     }
-    /* Lavere syd-terrasse foran rampen */
-    if (z > 28.0f && z <= 46.0f && fabsf(x) <= 9.0f) {
-        return -1.4f;
-    }
-    return 0.0f;
 }
 
 static void update_moving_targets(float dt) {
@@ -510,58 +609,75 @@ static void init_dam_level(void) {
     console_node.radius = CONSOLE_RADIUS;
     console_node.active = false;
 
-    north_door.base_x = 0.0f;
-    north_door.y = 2.5f;
-    north_door.z = -25.0f;
-    north_door.slide_offset = 0.0f;
-    north_door.open_target = 0.0f;
-    north_door.width = 7.2f;
-    north_door.height = 5.0f;
-    north_door.thickness = 0.9f;
+    gates[0].name = "SOUTH_GATE";
+    gates[0].base_x = 0.0f;
+    gates[0].y = 2.6f;
+    gates[0].z = 10.0f;
+    gates[0].slide_offset = 0.0f;
+    gates[0].slide_max = 8.4f;
+    gates[0].width = 8.6f;
+    gates[0].height = 5.2f;
+    gates[0].thickness = 1.2f;
+    gates[0].trigger_radius = GATE_INTERACT_DIST;
+    gates[0].is_open = false;
+    gates[0].was_open = false;
 
-    /* Kontrolhus med udvendige gangbroer på vest- og østsiden (X = ±12.5) */
+    gates[1].name = "NORTH_GATE";
+    gates[1].base_x = 0.0f;
+    gates[1].y = 2.6f;
+    gates[1].z = -25.0f;
+    gates[1].slide_offset = 0.0f;
+    gates[1].slide_max = 8.4f;
+    gates[1].width = 8.6f;
+    gates[1].height = 5.2f;
+    gates[1].thickness = 1.2f;
+    gates[1].trigger_radius = GATE_INTERACT_DIST;
+    gates[1].is_open = false;
+    gates[1].was_open = false;
+
     WallBox wall_defs[NUM_WALLS] = {
-        /* Sydvæg med åbning i midten */
-        {-8.5f,  10.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
-        { 8.5f,  10.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+        {-8.4f,  10.0f,  8.4f, 6.2f, 1.4f, 0.36f, 0.40f, 0.44f, true},
+        { 8.4f,  10.0f,  8.4f, 6.2f, 1.4f, 0.36f, 0.40f, 0.44f, true},
 
-        /* Nordvæg med døråbning hvor north_door glider til side */
-        {-8.5f, -25.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
-        { 8.5f, -25.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+        {-8.4f, -25.0f,  8.4f, 6.2f, 1.4f, 0.36f, 0.40f, 0.44f, true},
+        { 8.4f, -25.0f,  8.4f, 6.2f, 1.4f, 0.36f, 0.40f, 0.44f, true},
 
-        /* Indre vest- og østvæg (efterlader udvendigt loop på X: -26..-12.5 og 12.5..26) */
-        {-12.5f, -7.5f,  1.2f, 6.2f, 36.4f, 0.39f, 0.42f, 0.46f, true},
-        { 12.5f, -7.5f,  1.2f, 6.2f, 36.4f, 0.39f, 0.42f, 0.46f, true},
+        {-12.5f, -7.5f,  1.4f, 6.2f, 36.4f, 0.33f, 0.37f, 0.41f, true},
+        { 12.5f, -7.5f,  1.4f, 6.2f, 36.4f, 0.33f, 0.37f, 0.41f, true},
 
-        /* Dør-overliggere */
-        {-8.5f,  10.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
-        { 8.5f,  10.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
-        {-8.5f, -25.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
-        { 8.5f, -25.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
+        {-8.4f,  10.0f,  8.4f, 0.7f, 2.2f, 0.22f, 0.25f, 0.29f, false},
+        { 8.4f,  10.0f,  8.4f, 0.7f, 2.2f, 0.22f, 0.25f, 0.29f, false},
+        {-8.4f, -25.0f,  8.4f, 0.7f, 2.2f, 0.22f, 0.25f, 0.29f, false},
+        { 8.4f, -25.0f,  8.4f, 0.7f, 2.2f, 0.22f, 0.25f, 0.29f, false},
 
-        /* Indre konsol-cover */
-        { -6.2f, -7.5f,  3.2f, 1.4f, 1.1f, 0.34f, 0.37f, 0.41f, true},
-        {  6.2f, -7.5f,  3.2f, 1.4f, 1.1f, 0.34f, 0.37f, 0.41f, true},
+        { -6.2f, -7.5f,  3.2f, 1.2f, 1.1f, 0.30f, 0.34f, 0.38f, true},
+        {  6.2f, -7.5f,  3.2f, 1.2f, 1.1f, 0.30f, 0.34f, 0.38f, true},
 
-        /* Udvendig cover på side-gangbroer og dæmning */
-        {-19.0f, -7.5f,  4.0f, 1.5f, 1.4f, 0.48f, 0.44f, 0.28f, true},
-        { 19.0f, -7.5f,  4.0f, 1.5f, 1.4f, 0.48f, 0.44f, 0.28f, true},
-        {-14.0f, -56.0f, 7.0f, 1.7f, 1.5f, 0.48f, 0.44f, 0.28f, true},
-        { 14.0f, -56.0f, 7.0f, 1.7f, 1.5f, 0.48f, 0.44f, 0.28f, true},
+        {-14.0f, -56.0f, 7.0f, 1.5f, 1.5f, 0.46f, 0.42f, 0.26f, true},
+        { 14.0f, -56.0f, 7.0f, 1.5f, 1.5f, 0.46f, 0.42f, 0.26f, true},
 
-        /* Dæmningens tårn-hjørneposter ved nordenden */
-        {-24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.32f, 0.35f, 0.39f, true},
-        { 24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.32f, 0.35f, 0.39f, true},
+        {-24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.28f, 0.32f, 0.36f, true},
+        { 24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.28f, 0.32f, 0.36f, true},
     };
     memcpy(walls, wall_defs, sizeof(wall_defs));
+
+    PlatformBox plat_defs[NUM_PLATFORMS] = {
+        { -8.2f,  -1.0f, 4.2f, 3.6f, 1.15f, 0.44f, 0.39f, 0.24f},
+        {  8.2f,  -1.0f, 4.2f, 3.6f, 1.15f, 0.44f, 0.39f, 0.24f},
+        {-19.0f,  -7.5f, 5.2f, 5.0f, 1.35f, 0.48f, 0.43f, 0.26f},
+        { 19.0f,  -7.5f, 5.2f, 5.0f, 1.35f, 0.48f, 0.43f, 0.26f},
+        {-14.5f, -40.0f, 5.5f, 4.5f, 1.25f, 0.44f, 0.39f, 0.24f},
+        { 14.5f, -40.0f, 5.5f, 4.5f, 1.25f, 0.44f, 0.39f, 0.24f},
+    };
+    memcpy(platforms, plat_defs, sizeof(plat_defs));
 
     float target_coords[NUM_TARGETS][3] = {
         {-13.0f, 2.5f,   28.0f},
         { 13.0f, 2.5f,   24.0f},
         { -7.5f, 2.3f,   -2.0f},
         {  7.5f, 2.3f,  -15.0f},
-        {-19.0f, 2.5f,   -7.5f},
-        { 19.0f, 2.5f,   -7.5f},
+        {-19.0f, 3.1f,   -7.5f},
+        { 19.0f, 3.1f,   -7.5f},
         {  0.0f, 3.1f,  -72.0f},
         {-16.0f, 3.0f,  -88.0f},
         { 16.0f, 3.0f,  -88.0f},
@@ -584,52 +700,130 @@ static void init_dam_level(void) {
     }
 }
 
+static void setup_dam_atmosphere(void) {
+    glClearColor(0.18f, 0.27f, 0.33f, 1.0f);
+
+    GLfloat fog_color[4] = {0.18f, 0.27f, 0.33f, 1.0f};
+    glEnable(GL_FOG);
+    glFogi(GL_FOG_MODE, GL_LINEAR);
+    glFogfv(GL_FOG_COLOR, fog_color);
+    glFogf(GL_FOG_START, 22.0f);
+    glFogf(GL_FOG_END, 195.0f);
+}
+
+static void draw_horizon_mountains(void) {
+    mesh_reset();
+
+    static const float back_peaks[9][4] = {
+        {-150.0f, -195.0f, 78.0f, 44.0f},
+        { -95.0f, -205.0f, 92.0f, 58.0f},
+        { -42.0f, -198.0f, 74.0f, 39.0f},
+        {   5.0f, -210.0f, 96.0f, 62.0f},
+        {  62.0f, -200.0f, 84.0f, 46.0f},
+        { 125.0f, -206.0f, 94.0f, 55.0f},
+        { 178.0f, -194.0f, 76.0f, 41.0f},
+        {-205.0f, -182.0f, 82.0f, 48.0f},
+        { 225.0f, -182.0f, 82.0f, 47.0f},
+    };
+
+    for (int i = 0; i < 9; i++) {
+        float cx = back_peaks[i][0];
+        float cz = back_peaks[i][1];
+        float w  = back_peaks[i][2];
+        float h  = back_peaks[i][3];
+        float hw = w * 0.5f;
+
+        push_vertex(cx, h, cz, 0.17f, 0.25f, 0.30f);
+        push_vertex(cx - hw, -12.0f, cz + 14.0f, 0.11f, 0.17f, 0.22f);
+        push_vertex(cx + hw, -12.0f, cz + 14.0f, 0.13f, 0.20f, 0.25f);
+
+        if (h > 50.0f) {
+            push_vertex(cx, h, cz, 0.34f, 0.43f, 0.48f);
+            push_vertex(cx - hw * 0.26f, h * 0.68f, cz + 3.0f, 0.18f, 0.26f, 0.31f);
+            push_vertex(cx + hw * 0.26f, h * 0.68f, cz + 3.0f, 0.20f, 0.28f, 0.33f);
+        }
+
+        if (vert_count > MAX_VERTS - 128) mesh_flush();
+    }
+
+    for (int s = -2; s <= 2; s++) {
+        float sz = s * 68.0f - 45.0f;
+        float sh = 24.0f + (float)((s + 2) % 3) * 9.0f;
+
+        push_vertex(-155.0f, sh, sz, 0.14f, 0.21f, 0.26f);
+        push_vertex(-155.0f, -12.0f, sz - 42.0f, 0.09f, 0.15f, 0.19f);
+        push_vertex(-155.0f, -12.0f, sz + 42.0f, 0.10f, 0.16f, 0.21f);
+
+        push_vertex( 155.0f, sh, sz, 0.14f, 0.21f, 0.26f);
+        push_vertex( 155.0f, -12.0f, sz + 42.0f, 0.10f, 0.16f, 0.21f);
+        push_vertex( 155.0f, -12.0f, sz - 42.0f, 0.09f, 0.15f, 0.19f);
+    }
+
+    mesh_flush();
+}
+
 static void draw_dam_and_water(void) {
     mesh_reset();
 
-    /* Vandflade på begge sider af dæmningen */
-    push_box(-95.0f, -2.6f, -25.0f, 140.0f, 0.4f, 280.0f, 0.06f, 0.17f, 0.24f);
-    push_box( 95.0f, -2.6f, -25.0f, 140.0f, 0.4f, 280.0f, 0.06f, 0.17f, 0.24f);
+    push_box(-95.0f, -2.9f, -25.0f, 140.0f, 0.4f, 280.0f, 0.04f, 0.12f, 0.18f);
+    push_box( 95.0f, -2.9f, -25.0f, 140.0f, 0.4f, 280.0f, 0.04f, 0.12f, 0.18f);
 
-    /* Dæmningens hovedkrop */
     float span_z = DAM_MAX_Z - DAM_MIN_Z;
     float mid_z  = (DAM_MAX_Z + DAM_MIN_Z) * 0.5f;
-    push_box(0.0f, -1.6f, mid_z, DAM_MAX_X - DAM_MIN_X, 3.2f, span_z, 0.27f, 0.30f, 0.33f);
 
-    /* Lavere syd-terrasse + rampe ned mod vandlinje/tårnfod */
-    push_box(0.0f, -1.75f, 37.0f, 18.0f, 0.7f, 18.0f, 0.22f, 0.25f, 0.28f);
+    push_box(DAM_MIN_X - 1.2f, -2.42f, mid_z, 2.4f, 0.16f, span_z, 0.24f, 0.36f, 0.42f);
+    push_box(DAM_MAX_X + 1.2f, -2.42f, mid_z, 2.4f, 0.16f, span_z, 0.24f, 0.36f, 0.42f);
+
+    push_box(0.0f, -1.75f, mid_z, DAM_MAX_X - DAM_MIN_X, 3.5f, span_z, 0.21f, 0.24f, 0.27f);
+    push_box(0.0f,  0.03f, mid_z, DAM_MAX_X - DAM_MIN_X - 1.6f, 0.08f, span_z, 0.14f, 0.16f, 0.19f);
+
+    push_box(0.0f, -1.65f, 37.0f, 19.0f, 0.7f, 18.0f, 0.16f, 0.19f, 0.22f);
     for (int s = 0; s < 5; s++) {
         float frac = (float)s / 4.0f;
         float sz = 18.0f + frac * 10.0f;
-        float sy = -1.4f + frac * 1.4f;
-        push_box(0.0f, sy * 0.5f - 0.35f, sz, 13.0f, sy + 0.7f, 2.2f, 0.33f, 0.36f, 0.40f);
+        float sy = -1.2f + frac * 1.2f;
+        push_box(0.0f, sy * 0.5f - 0.35f, sz, 14.0f, sy + 0.7f, 2.2f, 0.25f, 0.28f, 0.32f);
+        push_box(0.0f, sy - 0.02f, sz + 0.95f, 14.0f, 0.08f, 0.25f, 0.58f, 0.44f, 0.16f);
     }
 
-    /* Rækværk langs vest- og østkanten */
-    for (float z = DAM_MIN_Z; z <= DAM_MAX_Z; z += 12.0f) {
-        push_box(DAM_MIN_X, 0.7f, z, 0.7f, 1.4f, 0.7f, 0.38f, 0.41f, 0.45f);
-        push_box(DAM_MAX_X, 0.7f, z, 0.7f, 1.4f, 0.7f, 0.38f, 0.41f, 0.45f);
+    for (float z = DAM_MIN_Z; z <= DAM_MAX_Z; z += 6.0f) {
+        push_box(DAM_MIN_X, 0.65f, z, 0.45f, 1.3f, 0.45f, 0.26f, 0.29f, 0.33f);
+        push_box(DAM_MAX_X, 0.65f, z, 0.45f, 1.3f, 0.45f, 0.26f, 0.29f, 0.33f);
     }
-    push_box(DAM_MIN_X, 1.15f, mid_z, 0.32f, 0.22f, span_z, 0.75f, 0.46f, 0.14f);
-    push_box(DAM_MAX_X, 1.15f, mid_z, 0.32f, 0.22f, span_z, 0.75f, 0.46f, 0.14f);
+    push_box(DAM_MIN_X, 1.25f, mid_z, 0.20f, 0.14f, span_z, 0.78f, 0.52f, 0.14f);
+    push_box(DAM_MAX_X, 1.25f, mid_z, 0.20f, 0.14f, span_z, 0.78f, 0.52f, 0.14f);
 
-    /* Vægge, gangbro-cover og tårnposter */
     for (int i = 0; i < NUM_WALLS; i++) {
         const WallBox *w = &walls[i];
         push_box(w->x, w->sy * 0.5f, w->z, w->sx, w->sy, w->sz, w->r, w->g, w->b);
-        if (vert_count > MAX_VERTS - 256) mesh_flush();
+
+        if (w->solid && w->sy >= 5.0f) {
+            push_box(w->x, 0.35f, w->z, w->sx + 0.14f, 0.7f, w->sz + 0.14f, 0.13f, 0.15f, 0.18f);
+            push_box(w->x, 3.6f, w->z, w->sx + 0.10f, 1.0f, w->sz + 0.10f, 0.09f, 0.15f, 0.20f);
+            push_box(w->x, w->sy + 0.18f, w->z, w->sx + 0.32f, 0.36f, w->sz + 0.32f, 0.18f, 0.20f, 0.24f);
+        }
+        if (vert_count > MAX_VERTS - 512) mesh_flush();
     }
 
-    /* Glidende nord-dør (skifter farve når aktiv/åben) */
-    float door_x = north_door.base_x + north_door.slide_offset;
-    if (console_node.active) {
-        push_box(door_x, north_door.y, north_door.z,
-                 north_door.width, north_door.height, north_door.thickness,
-                 0.16f, 0.65f, 0.72f);
-    } else {
-        push_box(door_x, north_door.y, north_door.z,
-                 north_door.width, north_door.height, north_door.thickness,
-                 0.68f, 0.36f, 0.16f);
+    for (int i = 0; i < NUM_PLATFORMS; i++) {
+        const PlatformBox *p = &platforms[i];
+        push_box(p->x, p->top_y * 0.5f, p->z, p->sx, p->top_y, p->sz, p->r, p->g, p->b);
+        push_box(p->x, p->top_y + 0.03f, p->z, p->sx - 0.25f, 0.06f, p->sz - 0.25f,
+                 p->r * 1.18f, p->g * 1.18f, p->b * 1.18f);
+    }
+
+    for (int g = 0; g < 2; g++) {
+        const SlidingGate *gate = &gates[g];
+        float gx = gate->base_x + gate->slide_offset;
+        if (gate->is_open) {
+            push_box(gx, gate->y, gate->z, gate->width, gate->height, gate->thickness,
+                     0.14f, 0.52f, 0.60f);
+        } else {
+            push_box(gx, gate->y, gate->z, gate->width, gate->height, gate->thickness,
+                     0.46f, 0.25f, 0.14f);
+        }
+        push_box(gx, 1.1f, gate->z, gate->width + 0.12f, 0.28f, gate->thickness + 0.12f,
+                 0.82f, 0.62f, 0.14f);
     }
 
     mesh_flush();
@@ -718,20 +912,19 @@ static void fire_weapon(void) {
     }
 }
 
-static void activate_nearby(void) {
+static void update_console_auto(void) {
     float dx = player.x - console_node.x;
     float dz = player.z - console_node.z;
     float dist = sqrtf(dx * dx + dz * dz);
 
-    if (dist <= console_node.radius) {
-        console_node.active = !console_node.active;
+    bool near = (dist <= console_node.radius);
+    if (near && !console_node.active) {
+        console_node.active = true;
         player.action_flash = 0.35f;
-        audio_play_console(console_node.active);
-        if (console_node.active) {
-            for (int i = 0; i < NUM_TARGETS; i++) {
-                targets[i].hit = false;
-                targets[i].hit_timer = 0.0f;
-            }
+        audio_play_console(true);
+        for (int i = 0; i < NUM_TARGETS; i++) {
+            targets[i].hit = false;
+            targets[i].hit_timer = 0.0f;
         }
     }
 }
@@ -881,10 +1074,15 @@ static void draw_hud(void) {
         }
     }
 
-    float cdx = player.x - console_node.x;
-    float cdz = player.z - console_node.z;
-    if (sqrtf(cdx * cdx + cdz * cdz) <= console_node.radius) {
-        push_rect_2d(SCREEN_W - 64, 14, SCREEN_W - 20, 22, 0.22f, 0.90f, 0.95f);
+    for (int g = 0; g < 2; g++) {
+        float dx = player.x - gates[g].base_x;
+        float dz = player.z - gates[g].z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist <= gates[g].trigger_radius) {
+            push_rect_2d(SCREEN_W - 110 + g * 46, 14, SCREEN_W - 70 + g * 46, 22, 0.98f, 0.80f, 0.22f);
+        } else if (gates[g].is_open) {
+            push_rect_2d(SCREEN_W - 110 + g * 46, 14, SCREEN_W - 70 + g * 46, 22, 0.22f, 0.90f, 0.95f);
+        }
     }
 
     mesh_flush();
@@ -900,7 +1098,7 @@ int main(int argc, char *argv[]) {
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
-    glClearColor(0.30f, 0.43f, 0.50f, 1.0f);
+    setup_dam_atmosphere();
 
     init_dam_level();
     audio_init();
@@ -931,10 +1129,10 @@ int main(int argc, char *argv[]) {
             audio_play_crouch(player.crouching);
         }
         if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
-            activate_nearby();
+            activate_nearby_gate();
         }
         if ((pad.buttons & SCE_CTRL_CROSS) && !(prev_pad.buttons & SCE_CTRL_CROSS) && player.grounded) {
-            player.vel_y = 8.2f;
+            player.vel_y = 9.4f;
             player.grounded = false;
             player.crouching = false;
             audio_play_jump();
@@ -982,21 +1180,22 @@ int main(int argc, char *argv[]) {
 
         float ground_y = get_ground_height_at(player.x, player.z);
         float target_eye = ground_y + (player.crouching ? 1.05f : 2.0f);
-        player.eye_height += (target_eye - player.eye_height) * 0.22f;
 
         float pre_land_vel_y = player.vel_y;
         bool was_grounded = player.grounded;
 
         player.vel_y -= 22.0f * dt;
         player.y += player.vel_y * dt;
-        if (player.y <= player.eye_height) {
-            player.y = player.eye_height;
+        if (player.y <= target_eye) {
+            player.y = target_eye;
             player.vel_y = 0.0f;
             player.grounded = true;
             if (!was_grounded) {
                 float impact = fabsf(pre_land_vel_y) / 9.5f;
                 audio_play_land(impact);
             }
+        } else {
+            player.grounded = false;
         }
 
         if ((pad.buttons & SCE_CTRL_RTRIGGER) && fire_cooldown <= 0.0f) {
@@ -1004,7 +1203,8 @@ int main(int argc, char *argv[]) {
             fire_cooldown = 0.22f;
         }
 
-        update_dam_door(dt);
+        update_gates(dt);
+        update_console_auto();
         update_moving_targets(dt);
 
         glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -1024,6 +1224,7 @@ int main(int argc, char *argv[]) {
         glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
         glTranslatef(-player.x, -player.y, -player.z);
 
+        draw_horizon_mountains();
         draw_dam_and_water();
         draw_console_node();
         draw_targets();
