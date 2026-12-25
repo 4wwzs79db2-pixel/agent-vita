@@ -30,7 +30,8 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 
 #define NUM_WALLS 16
 #define NUM_PLATFORMS 6
-#define NUM_TARGETS 10
+#define NUM_TARGETS 6
+#define NUM_GUARDS 6
 #define MAX_VERTS 32768
 #define PLAYER_RADIUS 0.65f
 #define CONSOLE_RADIUS 4.8f
@@ -65,6 +66,25 @@ typedef struct {
     bool hit;
     float hit_timer;
 } Target;
+
+typedef enum {
+    GUARD_PATROL = 0,
+    GUARD_ALERT,
+    GUARD_DEAD
+} GuardState;
+
+typedef struct {
+    float x, y, z;
+    float patrol_min_x, patrol_max_x;
+    float patrol_dir;
+    float speed;
+    float yaw;
+    float walk_phase;
+    float hit_flash;
+    float fall_angle;
+    int hp;
+    GuardState state;
+} Guard;
 
 typedef struct {
     float x, y, z;
@@ -115,6 +135,7 @@ typedef struct {
     volatile float shot_env;
     volatile float punch_env;
     volatile float hit_env;
+    volatile float headshot_env;
     volatile float console_env;
     volatile float console_freq;
     volatile float jump_env;
@@ -128,6 +149,7 @@ typedef struct {
     float punch_freq;
     float noise_lp;
     float hit_phase;
+    float headshot_phase;
     float console_phase;
     float jump_phase;
     float jump_freq;
@@ -143,6 +165,7 @@ typedef struct {
 static WallBox walls[NUM_WALLS];
 static PlatformBox platforms[NUM_PLATFORMS];
 static Target targets[NUM_TARGETS];
+static Guard guards[NUM_GUARDS];
 static Player player;
 static ConsoleNode console_node;
 static SlidingGate gates[2];
@@ -175,6 +198,7 @@ static int audio_thread_entry(SceSize args, void *argp) {
         float punch_freq = audio_engine.punch_freq;
         float noise_lp = audio_engine.noise_lp;
         float hit_env = audio_engine.hit_env;
+        float headshot_env = audio_engine.headshot_env;
         float console_env = audio_engine.console_env;
         float console_freq = audio_engine.console_freq;
         float jump_env = audio_engine.jump_env;
@@ -250,6 +274,13 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 hit_env *= 0.9986f;
             }
 
+            if (headshot_env > 0.0005f) {
+                sample += sinf(audio_engine.headshot_phase) * headshot_env * 0.42f;
+                audio_engine.headshot_phase += (2.0f * 3.14159265f * 2250.0f) / AUDIO_SAMPLE_RATE;
+                if (audio_engine.headshot_phase > 6.2831853f) audio_engine.headshot_phase -= 6.2831853f;
+                headshot_env *= 0.9982f;
+            }
+
             if (console_env > 0.0005f) {
                 sample += sinf(audio_engine.console_phase) * console_env * 0.25f;
                 audio_engine.console_phase += (2.0f * 3.14159265f * console_freq) / AUDIO_SAMPLE_RATE;
@@ -268,6 +299,7 @@ static int audio_thread_entry(SceSize args, void *argp) {
         audio_engine.punch_freq = punch_freq;
         audio_engine.noise_lp = noise_lp;
         audio_engine.hit_env = hit_env;
+        audio_engine.headshot_env = headshot_env;
         audio_engine.console_env = console_env;
         audio_engine.jump_env = jump_env;
         audio_engine.jump_freq = jump_freq;
@@ -350,9 +382,14 @@ static void audio_play_shot(void) {
     audio_engine.punch_phase = 0.0f;
 }
 
-static void audio_play_hit(void) {
-    audio_engine.hit_env = 1.0f;
-    audio_engine.hit_phase = 0.0f;
+static void audio_play_hit(bool headshot) {
+    if (headshot) {
+        audio_engine.headshot_env = 1.0f;
+        audio_engine.headshot_phase = 0.0f;
+    } else {
+        audio_engine.hit_env = 1.0f;
+        audio_engine.hit_phase = 0.0f;
+    }
 }
 
 static void audio_play_console(bool active) {
@@ -432,6 +469,46 @@ static void push_box(float cx, float cy, float cz, float sx, float sy, float sz,
                  cx + hx, cy + hy, cz - hz, cx - hx, cy + hy, cz - hz, r * 1.08f, g * 1.08f, b * 1.08f);
     push_quad_3d(cx - hx, cy - hy, cz - hz, cx + hx, cy - hy, cz - hz,
                  cx + hx, cy - hy, cz + hz, cx - hx, cy - hy, cz + hz, r * 0.70f, g * 0.70f, b * 0.70f);
+}
+
+static void push_box_yaw(float cx, float cy, float cz, float sx, float sy, float sz,
+                         float yaw_rad, float r, float g, float b) {
+    float c = cosf(yaw_rad);
+    float s = sinf(yaw_rad);
+    float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
+
+    float local_corners[8][3] = {
+        {-hx, -hy,  hz}, { hx, -hy,  hz}, { hx,  hy,  hz}, {-hx,  hy,  hz},
+        {-hx, -hy, -hz}, { hx, -hy, -hz}, { hx,  hy, -hz}, {-hx,  hy, -hz},
+    };
+    float w[8][3];
+    for (int i = 0; i < 8; i++) {
+        float lx = local_corners[i][0];
+        float ly = local_corners[i][1];
+        float lz = local_corners[i][2];
+        w[i][0] = cx + lx * c + lz * s;
+        w[i][1] = cy + ly;
+        w[i][2] = cz - lx * s + lz * c;
+    }
+
+    int faces[6][4] = {
+        {0, 1, 2, 3},
+        {5, 4, 7, 6},
+        {4, 0, 3, 7},
+        {1, 5, 6, 2},
+        {3, 2, 6, 7},
+        {4, 5, 1, 0},
+    };
+    float shades[6] = {1.0f, 0.85f, 0.90f, 0.90f, 1.08f, 0.70f};
+    for (int f = 0; f < 6; f++) {
+        float sh = shades[f];
+        int *idx = faces[f];
+        push_quad_3d(w[idx[0]][0], w[idx[0]][1], w[idx[0]][2],
+                     w[idx[1]][0], w[idx[1]][1], w[idx[1]][2],
+                     w[idx[2]][0], w[idx[2]][1], w[idx[2]][2],
+                     w[idx[3]][0], w[idx[3]][1], w[idx[3]][2],
+                     r * sh, g * sh, b * sh);
+    }
 }
 
 static void mesh_flush(void) {
@@ -575,6 +652,53 @@ static void update_gates(float dt) {
     }
 }
 
+static void update_guards(float dt) {
+    for (int i = 0; i < NUM_GUARDS; i++) {
+        Guard *gd = &guards[i];
+        if (gd->hit_flash > 0.0f) {
+            gd->hit_flash -= dt;
+            if (gd->hit_flash < 0.0f) gd->hit_flash = 0.0f;
+        }
+
+        if (gd->state == GUARD_DEAD) {
+            if (gd->fall_angle < 1.35f) {
+                gd->fall_angle += dt * 4.5f;
+                if (gd->fall_angle > 1.35f) gd->fall_angle = 1.35f;
+            }
+            continue;
+        }
+
+        float dx = player.x - gd->x;
+        float dz = player.z - gd->z;
+        float dist = sqrtf(dx * dx + dz * dz);
+
+        if (dist <= 38.0f) {
+            gd->state = GUARD_ALERT;
+            gd->yaw = atan2f(-dx, -dz);
+            float strafe = sinf(world_time * 2.2f + i * 1.4f) * 3.4f * dt;
+            float next_x = gd->x + strafe;
+            if (next_x >= gd->patrol_min_x && next_x <= gd->patrol_max_x) {
+                gd->x = next_x;
+                gd->walk_phase += dt * 9.0f;
+            }
+        } else {
+            gd->state = GUARD_PATROL;
+            gd->x += gd->patrol_dir * gd->speed * dt;
+            if (gd->x >= gd->patrol_max_x) {
+                gd->x = gd->patrol_max_x;
+                gd->patrol_dir = -1.0f;
+            } else if (gd->x <= gd->patrol_min_x) {
+                gd->x = gd->patrol_min_x;
+                gd->patrol_dir = 1.0f;
+            }
+            gd->yaw = (gd->patrol_dir > 0.0f) ? 1.5708f : -1.5708f;
+            gd->walk_phase += dt * 6.5f;
+        }
+
+        gd->y = get_ground_height_at(gd->x, gd->z);
+    }
+}
+
 static void update_moving_targets(float dt) {
     world_time += dt;
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -674,13 +798,9 @@ static void init_dam_level(void) {
     float target_coords[NUM_TARGETS][3] = {
         {-13.0f, 2.5f,   28.0f},
         { 13.0f, 2.5f,   24.0f},
-        { -7.5f, 2.3f,   -2.0f},
+        { -7.5f, 2.3f,  -15.0f},
         {  7.5f, 2.3f,  -15.0f},
-        {-19.0f, 3.1f,   -7.5f},
-        { 19.0f, 3.1f,   -7.5f},
         {  0.0f, 3.1f,  -72.0f},
-        {-16.0f, 3.0f,  -88.0f},
-        { 16.0f, 3.0f,  -88.0f},
         {  0.0f, 3.6f, -108.0f},
     };
 
@@ -697,6 +817,31 @@ static void init_dam_level(void) {
         targets[i].radius = 1.55f;
         targets[i].hit = false;
         targets[i].hit_timer = 0.0f;
+    }
+
+    struct { float x, z, min_x, max_x, speed; } guard_defs[NUM_GUARDS] = {
+        {  0.0f,  26.0f, -14.0f,  14.0f, 3.2f},
+        { -5.0f,   2.0f,  -9.8f,  -3.5f, 2.6f},
+        {  5.0f, -16.0f,   3.5f,   9.8f, 2.6f},
+        {-19.0f,  -7.5f, -23.0f, -15.5f, 2.4f},
+        { 19.0f,  -7.5f,  15.5f,  23.0f, 2.4f},
+        {  0.0f, -66.0f, -18.0f,  18.0f, 3.6f},
+    };
+
+    for (int i = 0; i < NUM_GUARDS; i++) {
+        guards[i].x = guard_defs[i].x;
+        guards[i].z = guard_defs[i].z;
+        guards[i].y = get_ground_height_at(guards[i].x, guards[i].z);
+        guards[i].patrol_min_x = guard_defs[i].min_x;
+        guards[i].patrol_max_x = guard_defs[i].max_x;
+        guards[i].patrol_dir = (i % 2 == 0) ? 1.0f : -1.0f;
+        guards[i].speed = guard_defs[i].speed;
+        guards[i].yaw = (guards[i].patrol_dir > 0.0f) ? 1.5708f : -1.5708f;
+        guards[i].walk_phase = i * 1.1f;
+        guards[i].hit_flash = 0.0f;
+        guards[i].fall_angle = 0.0f;
+        guards[i].hp = 100;
+        guards[i].state = GUARD_PATROL;
     }
 }
 
@@ -829,6 +974,59 @@ static void draw_dam_and_water(void) {
     mesh_flush();
 }
 
+static void draw_guards(void) {
+    mesh_reset();
+
+    for (int i = 0; i < NUM_GUARDS; i++) {
+        const Guard *gd = &guards[i];
+        float c = cosf(gd->yaw);
+        float s = sinf(gd->yaw);
+
+        float swing = (gd->state == GUARD_DEAD) ? 0.0f : sinf(gd->walk_phase) * 0.36f;
+        float lift_y = (gd->state == GUARD_DEAD) ? -1.45f : 0.0f;
+        float base_y = gd->y + lift_y;
+
+        float body_r = (gd->hit_flash > 0.0f) ? 1.0f : 0.22f;
+        float body_g = (gd->hit_flash > 0.0f) ? 0.92f : 0.26f;
+        float body_b = (gd->hit_flash > 0.0f) ? 0.45f : 0.23f;
+
+        /* Ben (2 stk.) */
+        for (int side = -1; side <= 1; side += 2) {
+            float lx = side * 0.22f;
+            float lz = (side < 0) ? swing : -swing;
+            float wx = gd->x + lx * c + lz * s;
+            float wz = gd->z - lx * s + lz * c;
+            push_box_yaw(wx, base_y + 0.52f, wz, 0.24f, 1.04f, 0.26f, gd->yaw, 0.14f, 0.16f, 0.18f);
+        }
+
+        /* Krop / vest */
+        push_box_yaw(gd->x, base_y + 1.48f, gd->z, 0.72f, 0.92f, 0.42f, gd->yaw, body_r, body_g, body_b);
+
+        /* Våben-arm + riffel */
+        float arm_x = gd->x + 0.44f * c - 0.25f * s;
+        float arm_z = gd->z - 0.44f * s - 0.25f * c;
+        push_box_yaw(arm_x, base_y + 1.56f, arm_z, 0.20f, 0.22f, 0.78f, gd->yaw, 0.12f, 0.13f, 0.15f);
+
+        /* Hoved + hjelm */
+        float head_y = (gd->state == GUARD_DEAD) ? (base_y + 1.15f) : (base_y + 2.24f);
+        float head_r = (gd->hit_flash > 0.0f) ? 1.0f : 0.84f;
+        float head_g = (gd->hit_flash > 0.0f) ? 0.95f : 0.68f;
+        float head_b = (gd->hit_flash > 0.0f) ? 0.60f : 0.56f;
+        push_box_yaw(gd->x, head_y, gd->z, 0.44f, 0.46f, 0.44f, gd->yaw, head_r, head_g, head_b);
+
+        if (gd->state != GUARD_DEAD) {
+            float helm_r = (gd->state == GUARD_ALERT) ? 0.86f : 0.18f;
+            float helm_g = (gd->state == GUARD_ALERT) ? 0.24f : 0.21f;
+            float helm_b = (gd->state == GUARD_ALERT) ? 0.18f : 0.25f;
+            push_box_yaw(gd->x, head_y + 0.25f, gd->z, 0.50f, 0.18f, 0.50f, gd->yaw, helm_r, helm_g, helm_b);
+        }
+
+        if (vert_count > MAX_VERTS - 512) mesh_flush();
+    }
+
+    mesh_flush();
+}
+
 static void draw_console_node(void) {
     mesh_reset();
     push_box(console_node.x, 0.55f, console_node.z, 1.6f, 1.1f, 1.3f, 0.24f, 0.27f, 0.32f);
@@ -861,6 +1059,30 @@ static void draw_targets(void) {
     mesh_flush();
 }
 
+static bool ray_hits_sphere(float ox, float oy, float oz,
+                            float dx, float dy, float dz,
+                            float cx, float cy, float cz, float radius,
+                            float *out_t) {
+    float oc_x = cx - ox;
+    float oc_y = cy - oy;
+    float oc_z = cz - oz;
+    float proj = oc_x * dx + oc_y * dy + oc_z * dz;
+    if (proj < 0.0f || proj > *out_t) return false;
+
+    float px = ox + dx * proj;
+    float py = oy + dy * proj;
+    float pz = oz + dz * proj;
+    float ex = px - cx;
+    float ey = py - cy;
+    float ez = pz - cz;
+    float dist2 = ex * ex + ey * ey + ez * ez;
+    if (dist2 <= radius * radius) {
+        *out_t = proj;
+        return true;
+    }
+    return false;
+}
+
 static void fire_weapon(void) {
     player.shots++;
     player.muzzle_flash = 0.08f;
@@ -874,41 +1096,72 @@ static void fire_weapon(void) {
     float dir_z = -cosf(yaw_r) * cosf(pitch_r);
 
     float best_t = 220.0f;
-    int best_idx = -1;
+    int best_target = -1;
+    int best_guard = -1;
+    bool best_headshot = false;
 
     for (int i = 0; i < NUM_TARGETS; i++) {
-        float oc_x = targets[i].x - player.x;
-        float oc_y = targets[i].y - player.y;
-        float oc_z = targets[i].z - player.z;
-
-        float proj = oc_x * dir_x + oc_y * dir_y + oc_z * dir_z;
-        if (proj < 0.0f || proj > best_t) continue;
-
-        float px = player.x + dir_x * proj;
-        float py = player.y + dir_y * proj;
-        float pz = player.z + dir_z * proj;
-
-        float dx = px - targets[i].x;
-        float dy = py - targets[i].y;
-        float dz = pz - targets[i].z;
-        float dist2 = dx * dx + dy * dy + dz * dz;
-
-        float hit_r = targets[i].radius * 1.15f;
-        if (dist2 <= hit_r * hit_r) {
-            best_t = proj;
-            best_idx = i;
+        float t = best_t;
+        if (ray_hits_sphere(player.x, player.y, player.z, dir_x, dir_y, dir_z,
+                            targets[i].x, targets[i].y, targets[i].z,
+                            targets[i].radius * 1.15f, &t)) {
+            best_t = t;
+            best_target = i;
+            best_guard = -1;
+            best_headshot = false;
         }
     }
 
-    if (best_idx >= 0) {
-        if (!targets[best_idx].hit) {
+    for (int i = 0; i < NUM_GUARDS; i++) {
+        Guard *gd = &guards[i];
+        if (gd->state == GUARD_DEAD) continue;
+
+        float t_head = best_t;
+        if (ray_hits_sphere(player.x, player.y, player.z, dir_x, dir_y, dir_z,
+                            gd->x, gd->y + 2.24f, gd->z, 0.44f, &t_head)) {
+            best_t = t_head;
+            best_target = -1;
+            best_guard = i;
+            best_headshot = true;
+            continue;
+        }
+
+        float t_body = best_t;
+        if (ray_hits_sphere(player.x, player.y, player.z, dir_x, dir_y, dir_z,
+                            gd->x, gd->y + 1.45f, gd->z, 0.68f, &t_body)) {
+            best_t = t_body;
+            best_target = -1;
+            best_guard = i;
+            best_headshot = false;
+        }
+    }
+
+    if (best_guard >= 0) {
+        Guard *gd = &guards[best_guard];
+        int dmg = best_headshot ? 100 : 50;
+        gd->hp -= dmg;
+        gd->hit_flash = 0.16f;
+        gd->state = GUARD_ALERT;
+
+        if (gd->hp <= 0) {
+            gd->hp = 0;
+            gd->state = GUARD_DEAD;
+            player.score += best_headshot ? 200 : 100;
+            player.hits++;
+        } else {
+            player.score += best_headshot ? 100 : 50;
+        }
+        player.hitmarker_timer = 0.22f;
+        audio_play_hit(best_headshot);
+    } else if (best_target >= 0) {
+        if (!targets[best_target].hit) {
             player.score += 100;
             player.hits++;
         }
-        targets[best_idx].hit = true;
-        targets[best_idx].hit_timer = 3.5f;
+        targets[best_target].hit = true;
+        targets[best_target].hit_timer = 3.5f;
         player.hitmarker_timer = 0.18f;
-        audio_play_hit();
+        audio_play_hit(false);
     }
 }
 
@@ -1060,17 +1313,19 @@ static void draw_hud(void) {
     push_rect_2d(20, 14, 190, 22, 0.08f, 0.11f, 0.14f);
     push_rect_2d(20, 14, 20 + hp_frac * 170.0f, 22, 0.20f, 0.86f, 0.48f);
 
-    float score_frac = (float)player.score / (NUM_TARGETS * 100.0f);
+    float score_frac = (float)player.score / (NUM_GUARDS * 200.0f);
     if (score_frac > 1.0f) score_frac = 1.0f;
     push_rect_2d(20, 26, 190, 32, 0.08f, 0.11f, 0.14f);
     push_rect_2d(20, 26, 20 + score_frac * 170.0f, 32, 0.30f, 0.88f, 0.62f);
 
-    for (int i = 0; i < NUM_TARGETS; i++) {
-        float tx0 = 202.0f + i * 13.0f;
-        if (targets[i].hit) {
-            push_rect_2d(tx0, 14.0f, tx0 + 9.0f, 22.0f, 0.24f, 0.28f, 0.32f);
+    for (int i = 0; i < NUM_GUARDS; i++) {
+        float tx0 = 202.0f + i * 15.0f;
+        if (guards[i].state == GUARD_DEAD) {
+            push_rect_2d(tx0, 14.0f, tx0 + 11.0f, 22.0f, 0.24f, 0.28f, 0.32f);
+        } else if (guards[i].state == GUARD_ALERT) {
+            push_rect_2d(tx0, 14.0f, tx0 + 11.0f, 22.0f, 0.98f, 0.32f, 0.18f);
         } else {
-            push_rect_2d(tx0, 14.0f, tx0 + 9.0f, 22.0f, 0.88f, 0.28f, 0.24f);
+            push_rect_2d(tx0, 14.0f, tx0 + 11.0f, 22.0f, 0.88f, 0.68f, 0.20f);
         }
     }
 
@@ -1205,6 +1460,7 @@ int main(int argc, char *argv[]) {
 
         update_gates(dt);
         update_console_auto();
+        update_guards(dt);
         update_moving_targets(dt);
 
         glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -1227,6 +1483,7 @@ int main(int argc, char *argv[]) {
         draw_horizon_mountains();
         draw_dam_and_water();
         draw_console_node();
+        draw_guards();
         draw_targets();
         draw_hud();
         draw_viewmodel();
