@@ -28,6 +28,7 @@ target_link_libraries(${PROJECT_NAME}
   SceShaccCg_stub
   mathneon
   taihen_stub
+  SceAudio_stub
   SceKernelDmacMgr_stub
   SceDisplay_stub
   SceCtrl_stub
