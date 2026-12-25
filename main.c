@@ -22,33 +22,27 @@ unsigned int sceLibcHeapSize = 8 * 1024 * 1024;
 #define SCREEN_W 960
 #define SCREEN_H 544
 #define DEG2RAD(x) ((x) * 0.017453292519943295f)
-#define WORLD_MIN_X -104.0f
-#define WORLD_MAX_X  104.0f
-#define WORLD_MIN_Z -126.0f
-#define WORLD_MAX_Z  104.0f
-#define NUM_TREES 64
-#define NUM_TARGETS 12
-#define NUM_COVERS 14
+
+#define DAM_MIN_X -26.0f
+#define DAM_MAX_X  26.0f
+#define DAM_MIN_Z -118.0f
+#define DAM_MAX_Z  68.0f
+
+#define NUM_WALLS 18
+#define NUM_TARGETS 10
 #define MAX_VERTS 32768
 #define PLAYER_RADIUS 0.65f
-#define CONSOLE_RADIUS 0.95f
-#define TARGET_POST_RADIUS 0.35f
+#define CONSOLE_RADIUS 4.8f
 
 #define AUDIO_SAMPLE_RATE 48000
 #define AUDIO_GRAIN 1024
 
 typedef struct {
     float x, z;
-    float radius;
-    float height;
-    int style;
-} Tree;
-
-typedef struct {
-    float x, z;
     float sx, sy, sz;
-    float col_radius;
-} CoverBox;
+    float r, g, b;
+    bool solid;
+} WallBox;
 
 typedef struct {
     float base_x, base_y, z;
@@ -91,6 +85,15 @@ typedef struct {
 } ConsoleNode;
 
 typedef struct {
+    float base_x, y, z;
+    float slide_offset;
+    float open_target;
+    float width;
+    float height;
+    float thickness;
+} SlidingDoor;
+
+typedef struct {
     int audio_port;
     SceUID thread_id;
     volatile int running;
@@ -119,11 +122,11 @@ typedef struct {
     float land_lp;
 } AudioEngine;
 
-static Tree trees[NUM_TREES];
-static CoverBox covers[NUM_COVERS];
+static WallBox walls[NUM_WALLS];
 static Target targets[NUM_TARGETS];
 static Player player;
 static ConsoleNode console_node;
+static SlidingDoor north_door;
 static float world_time = 0.0f;
 static AudioEngine audio_engine;
 
@@ -166,7 +169,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
         for (int i = 0; i < AUDIO_GRAIN; i++) {
             float sample = 0.0f;
 
-            /* Skud: dybt punch + lavpas-støj */
             if (punch_env > 0.0005f) {
                 sample += sinf(audio_engine.punch_phase) * punch_env * 0.85f;
                 audio_engine.punch_phase += (2.0f * 3.14159265f * punch_freq) / AUDIO_SAMPLE_RATE;
@@ -182,7 +184,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 shot_env *= 0.99962f;
             }
 
-            /* Hop: kort opadgående pitch-svirp */
             if (jump_env > 0.0005f) {
                 sample += sinf(audio_engine.jump_phase) * jump_env * 0.22f;
                 audio_engine.jump_phase += (2.0f * 3.14159265f * jump_freq) / AUDIO_SAMPLE_RATE;
@@ -191,7 +192,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 jump_env *= 0.9985f;
             }
 
-            /* Duk: blød, dæmpet svirp ned eller op */
             if (crouch_env > 0.0005f) {
                 sample += sinf(audio_engine.crouch_phase) * crouch_env * 0.16f;
                 audio_engine.crouch_phase += (2.0f * 3.14159265f * crouch_freq) / AUDIO_SAMPLE_RATE;
@@ -199,7 +199,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 crouch_env *= 0.9982f;
             }
 
-            /* Landing: lille tungt bump i gulvet */
             if (land_env > 0.0005f) {
                 float raw_noise = fast_noise(&audio_engine.noise_seed);
                 land_lp += (raw_noise - land_lp) * 0.08f;
@@ -211,7 +210,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 land_env *= 0.9978f;
             }
 
-            /* Hitmarker */
             if (hit_env > 0.0005f) {
                 sample += sinf(audio_engine.hit_phase) * hit_env * 0.35f;
                 audio_engine.hit_phase += (2.0f * 3.14159265f * 1350.0f) / AUDIO_SAMPLE_RATE;
@@ -219,7 +217,6 @@ static int audio_thread_entry(SceSize args, void *argp) {
                 hit_env *= 0.9986f;
             }
 
-            /* Konsol-bip */
             if (console_env > 0.0005f) {
                 sample += sinf(audio_engine.console_phase) * console_env * 0.25f;
                 audio_engine.console_phase += (2.0f * 3.14159265f * console_freq) / AUDIO_SAMPLE_RATE;
@@ -267,10 +264,7 @@ static void audio_init(void) {
         AUDIO_SAMPLE_RATE,
         SCE_AUDIO_OUT_MODE_STEREO
     );
-
-    if (audio_engine.audio_port < 0) {
-        return;
-    }
+    if (audio_engine.audio_port < 0) return;
 
     int vols[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
     sceAudioOutSetVolume(
@@ -397,24 +391,6 @@ static void push_box(float cx, float cy, float cz, float sx, float sy, float sz,
                  cx + hx, cy - hy, cz + hz, cx - hx, cy - hy, cz + hz, r * 0.70f, g * 0.70f, b * 0.70f);
 }
 
-static void push_cone_tier(float cx, float base_y, float cz, float radius, float height,
-                           float r, float g, float b) {
-    const int segs = 8;
-    for (int i = 0; i < segs; i++) {
-        float a0 = (2.0f * 3.14159265f * i) / segs;
-        float a1 = (2.0f * 3.14159265f * (i + 1)) / segs;
-        float x0 = cx + cosf(a0) * radius;
-        float z0 = cz + sinf(a0) * radius;
-        float x1 = cx + cosf(a1) * radius;
-        float z1 = cz + sinf(a1) * radius;
-
-        float shade = (i % 2 == 0) ? 1.0f : 0.86f;
-        push_vertex(cx, base_y + height, cz, r * shade, g * shade, b * shade);
-        push_vertex(x0, base_y, z0, r * shade, g * shade, b * shade);
-        push_vertex(x1, base_y, z1, r * shade, g * shade, b * shade);
-    }
-}
-
 static void mesh_flush(void) {
     if (vert_count <= 0) return;
     glEnableClientState(GL_VERTEX_ARRAY);
@@ -433,40 +409,71 @@ static float deadzone(int v) {
     return f;
 }
 
-static void push_out_circle(float ox, float oz, float obj_radius) {
-    float min_dist = PLAYER_RADIUS + obj_radius;
-    float dx = player.x - ox;
-    float dz = player.z - oz;
+static void push_out_box(float wx, float wz, float sx, float sz) {
+    float hx = sx * 0.5f;
+    float hz = sz * 0.5f;
+    float closest_x = wx + fmaxf(-hx, fminf(hx, player.x - wx));
+    float closest_z = wz + fmaxf(-hz, fminf(hz, player.z - wz));
+
+    float dx = player.x - closest_x;
+    float dz = player.z - closest_z;
     float dist2 = dx * dx + dz * dz;
 
-    if (dist2 < min_dist * min_dist) {
+    if (dist2 < PLAYER_RADIUS * PLAYER_RADIUS) {
         float dist = sqrtf(dist2);
         if (dist > 0.0001f) {
-            float push = (min_dist - dist) / dist;
+            float push = (PLAYER_RADIUS - dist) / dist;
             player.x += dx * push;
             player.z += dz * push;
         } else {
-            player.x += min_dist;
+            player.z += PLAYER_RADIUS;
         }
     }
 }
 
-static void resolve_world_collisions(void) {
+static void resolve_wall_collisions(void) {
     for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < NUM_TREES; i++) {
-            push_out_circle(trees[i].x, trees[i].z, trees[i].radius * 0.52f);
+        for (int i = 0; i < NUM_WALLS; i++) {
+            const WallBox *w = &walls[i];
+            if (!w->solid) continue;
+            push_out_box(w->x, w->z, w->sx, w->sz);
         }
 
-        for (int i = 0; i < NUM_COVERS; i++) {
-            push_out_circle(covers[i].x, covers[i].z, covers[i].col_radius);
-        }
-
-        push_out_circle(console_node.x, console_node.z, CONSOLE_RADIUS);
-
-        for (int i = 0; i < NUM_TARGETS; i++) {
-            push_out_circle(targets[i].base_x, targets[i].z, TARGET_POST_RADIUS);
+        /* Kollision mod glidende nord-dør når den ikke er helt åben */
+        if (north_door.slide_offset < north_door.open_target * 0.80f) {
+            float door_x = north_door.base_x + north_door.slide_offset;
+            push_out_box(door_x, north_door.z, north_door.width, north_door.thickness);
         }
     }
+}
+
+static void update_dam_door(float dt) {
+    north_door.open_target = console_node.active ? 6.2f : 0.0f;
+    float speed = 4.2f;
+    if (north_door.slide_offset < north_door.open_target) {
+        north_door.slide_offset += speed * dt;
+        if (north_door.slide_offset > north_door.open_target) {
+            north_door.slide_offset = north_door.open_target;
+        }
+    } else if (north_door.slide_offset > north_door.open_target) {
+        north_door.slide_offset -= speed * dt;
+        if (north_door.slide_offset < north_door.open_target) {
+            north_door.slide_offset = north_door.open_target;
+        }
+    }
+}
+
+static float get_ground_height_at(float x, float z) {
+    /* Rampe/trappe ned mod syd-terrasse ved Z = 18..28 */
+    if (z >= 18.0f && z <= 28.0f && fabsf(x) <= 6.5f) {
+        float t = (z - 18.0f) / 10.0f;
+        return -1.4f + t * 1.4f;
+    }
+    /* Lavere syd-terrasse foran rampen */
+    if (z > 28.0f && z <= 46.0f && fabsf(x) <= 9.0f) {
+        return -1.4f;
+    }
+    return 0.0f;
 }
 
 static void update_moving_targets(float dt) {
@@ -486,91 +493,79 @@ static void update_moving_targets(float dt) {
     }
 }
 
-static void init_world(void) {
+static void init_dam_level(void) {
     world_time = 0.0f;
     memset(&player, 0, sizeof(player));
     player.x = 0.0f;
     player.eye_height = 2.0f;
     player.y = player.eye_height;
-    player.vel_y = 0.0f;
     player.z = 58.0f;
     player.max_health = 100.0f;
     player.health = 100.0f;
     player.grounded = true;
-    player.crouching = false;
-    player.zoomed = false;
 
     console_node.x = 0.0f;
     console_node.y = 1.0f;
-    console_node.z = 32.0f;
-    console_node.radius = 5.5f;
+    console_node.z = -7.0f;
+    console_node.radius = CONSOLE_RADIUS;
     console_node.active = false;
 
-    CoverBox cover_defs[NUM_COVERS] = {
-        {-14.0f,  40.0f, 5.2f, 1.55f, 1.3f, 2.5f},
-        { 14.0f,  40.0f, 5.2f, 1.55f, 1.3f, 2.5f},
-        {-34.0f,  18.0f, 6.0f, 1.65f, 1.4f, 2.9f},
-        { 34.0f,  18.0f, 6.0f, 1.65f, 1.4f, 2.9f},
-        {  0.0f,   6.0f, 6.4f, 1.60f, 1.4f, 3.1f},
-        {-26.0f, -12.0f, 5.6f, 1.55f, 1.3f, 2.7f},
-        { 26.0f, -12.0f, 5.6f, 1.55f, 1.3f, 2.7f},
-        { -9.0f, -26.0f, 5.2f, 1.50f, 1.2f, 2.5f},
-        { 22.0f, -29.0f, 5.2f, 1.50f, 1.2f, 2.5f},
-        {-48.0f, -45.0f, 6.2f, 1.65f, 1.4f, 3.0f},
-        { 12.0f, -54.0f, 6.2f, 1.65f, 1.4f, 3.0f},
-        { 52.0f, -48.0f, 5.8f, 1.60f, 1.3f, 2.8f},
-        {-24.0f, -78.0f, 6.4f, 1.70f, 1.5f, 3.1f},
-        { 32.0f, -84.0f, 6.4f, 1.70f, 1.5f, 3.1f},
+    north_door.base_x = 0.0f;
+    north_door.y = 2.5f;
+    north_door.z = -25.0f;
+    north_door.slide_offset = 0.0f;
+    north_door.open_target = 0.0f;
+    north_door.width = 7.2f;
+    north_door.height = 5.0f;
+    north_door.thickness = 0.9f;
+
+    /* Kontrolhus med udvendige gangbroer på vest- og østsiden (X = ±12.5) */
+    WallBox wall_defs[NUM_WALLS] = {
+        /* Sydvæg med åbning i midten */
+        {-8.5f,  10.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+        { 8.5f,  10.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+
+        /* Nordvæg med døråbning hvor north_door glider til side */
+        {-8.5f, -25.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+        { 8.5f, -25.0f,  9.0f, 6.2f, 1.4f, 0.42f, 0.45f, 0.49f, true},
+
+        /* Indre vest- og østvæg (efterlader udvendigt loop på X: -26..-12.5 og 12.5..26) */
+        {-12.5f, -7.5f,  1.2f, 6.2f, 36.4f, 0.39f, 0.42f, 0.46f, true},
+        { 12.5f, -7.5f,  1.2f, 6.2f, 36.4f, 0.39f, 0.42f, 0.46f, true},
+
+        /* Dør-overliggere */
+        {-8.5f,  10.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
+        { 8.5f,  10.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
+        {-8.5f, -25.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
+        { 8.5f, -25.0f,  9.0f, 0.7f, 2.2f, 0.25f, 0.28f, 0.32f, false},
+
+        /* Indre konsol-cover */
+        { -6.2f, -7.5f,  3.2f, 1.4f, 1.1f, 0.34f, 0.37f, 0.41f, true},
+        {  6.2f, -7.5f,  3.2f, 1.4f, 1.1f, 0.34f, 0.37f, 0.41f, true},
+
+        /* Udvendig cover på side-gangbroer og dæmning */
+        {-19.0f, -7.5f,  4.0f, 1.5f, 1.4f, 0.48f, 0.44f, 0.28f, true},
+        { 19.0f, -7.5f,  4.0f, 1.5f, 1.4f, 0.48f, 0.44f, 0.28f, true},
+        {-14.0f, -56.0f, 7.0f, 1.7f, 1.5f, 0.48f, 0.44f, 0.28f, true},
+        { 14.0f, -56.0f, 7.0f, 1.7f, 1.5f, 0.48f, 0.44f, 0.28f, true},
+
+        /* Dæmningens tårn-hjørneposter ved nordenden */
+        {-24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.32f, 0.35f, 0.39f, true},
+        { 24.5f, -96.0f, 3.2f, 9.0f, 3.2f, 0.32f, 0.35f, 0.39f, true},
     };
-    memcpy(covers, cover_defs, sizeof(cover_defs));
-
-    unsigned int seed = 1337u;
-    float span_x = (WORLD_MAX_X - WORLD_MIN_X) - 12.0f;
-    float span_z = (WORLD_MAX_Z - WORLD_MIN_Z) - 12.0f;
-
-    for (int i = 0; i < NUM_TREES; i++) {
-        seed = seed * 1664525u + 1013904223u;
-        float rx = ((seed & 0xFFFF) / 65535.0f) * span_x + (WORLD_MIN_X + 6.0f);
-        seed = seed * 1664525u + 1013904223u;
-        float rz = ((seed & 0xFFFF) / 65535.0f) * span_z + (WORLD_MIN_Z + 6.0f);
-
-        if (fabsf(rx - player.x) < 10.0f && fabsf(rz - player.z) < 10.0f) {
-            rx += (rx >= 0.0f) ? 14.0f : -14.0f;
-        }
-        if (fabsf(rx - console_node.x) < 7.0f && fabsf(rz - console_node.z) < 7.0f) {
-            rx += (rx >= 0.0f) ? 10.0f : -10.0f;
-        }
-        for (int c = 0; c < NUM_COVERS; c++) {
-            if (fabsf(rx - covers[c].x) < 6.5f && fabsf(rz - covers[c].z) < 6.5f) {
-                rx += (rx >= 0.0f) ? 8.5f : -8.5f;
-            }
-        }
-
-        if (rx < WORLD_MIN_X + 3.0f) rx = WORLD_MIN_X + 3.0f;
-        if (rx > WORLD_MAX_X - 3.0f) rx = WORLD_MAX_X - 3.0f;
-        if (rz < WORLD_MIN_Z + 3.0f) rz = WORLD_MIN_Z + 3.0f;
-        if (rz > WORLD_MAX_Z - 3.0f) rz = WORLD_MAX_Z - 3.0f;
-
-        trees[i].x = rx;
-        trees[i].z = rz;
-        trees[i].style = i % 3;
-        trees[i].radius = 0.65f + (i % 4) * 0.18f;
-        trees[i].height = 7.5f + (i % 5) * 1.5f;
-    }
+    memcpy(walls, wall_defs, sizeof(wall_defs));
 
     float target_coords[NUM_TARGETS][3] = {
-        {-27.0f, 2.4f,   14.0f},
-        {  0.0f, 2.8f,    4.5f},
-        { 29.0f, 2.4f,   11.0f},
-        {-45.0f, 3.2f,  -27.0f},
-        {-13.5f, 2.4f,  -40.0f},
-        { 18.0f, 3.4f,  -49.0f},
-        { 49.5f, 2.6f,  -31.0f},
-        {  0.0f, 4.2f,  -81.0f},
-        {-65.0f, 3.0f,  -68.0f},
-        { 68.0f, 3.2f,  -74.0f},
-        {-36.0f, 3.8f, -104.0f},
-        { 38.0f, 3.8f, -108.0f},
+        {-13.0f, 2.5f,   28.0f},
+        { 13.0f, 2.5f,   24.0f},
+        { -7.5f, 2.3f,   -2.0f},
+        {  7.5f, 2.3f,  -15.0f},
+        {-19.0f, 2.5f,   -7.5f},
+        { 19.0f, 2.5f,   -7.5f},
+        {  0.0f, 3.1f,  -72.0f},
+        {-16.0f, 3.0f,  -88.0f},
+        { 16.0f, 3.0f,  -88.0f},
+        {  0.0f, 3.6f, -108.0f},
     };
 
     for (int i = 0; i < NUM_TARGETS; i++) {
@@ -579,122 +574,74 @@ static void init_world(void) {
         targets[i].z      = target_coords[i][2];
         targets[i].x      = targets[i].base_x;
         targets[i].y      = targets[i].base_y;
-        targets[i].move_amp_x = 4.2f + (i % 3) * 2.1f;
-        targets[i].move_speed = 1.1f + (i % 4) * 0.25f;
-        targets[i].move_phase = i * 0.9f;
-        targets[i].bob_amp_y  = (i % 2 == 0) ? 0.45f : 0.0f;
+        targets[i].move_amp_x = 2.6f + (i % 3) * 1.1f;
+        targets[i].move_speed = 1.0f + (i % 4) * 0.2f;
+        targets[i].move_phase = i * 0.85f;
+        targets[i].bob_amp_y  = (i % 2 == 0) ? 0.35f : 0.0f;
         targets[i].radius = 1.55f;
         targets[i].hit = false;
         targets[i].hit_timer = 0.0f;
     }
 }
 
-static void draw_ground(void) {
-    const float tile = 9.0f;
-    const int half_tiles = 13;
-
-    mesh_reset();
-    for (int gx = -half_tiles; gx < half_tiles; gx++) {
-        for (int gz = -half_tiles; gz < half_tiles; gz++) {
-            float x0 = gx * tile;
-            float z0 = gz * tile - 11.0f;
-            float x1 = x0 + tile;
-            float z1 = z0 + tile;
-
-            int parity = (gx + gz) & 1;
-            float g = parity ? 0.23f : 0.18f;
-            push_quad_3d(x0, 0.0f, z1, x1, 0.0f, z1, x1, 0.0f, z0, x0, 0.0f, z0,
-                         0.11f, g, 0.09f);
-            if (vert_count > MAX_VERTS - 128) {
-                mesh_flush();
-            }
-        }
-    }
-    mesh_flush();
-}
-
-static void draw_bounds_and_cover(void) {
-    const float min_x = WORLD_MIN_X;
-    const float max_x = WORLD_MAX_X;
-    const float min_z = WORLD_MIN_Z;
-    const float max_z = WORLD_MAX_Z;
-    const float post_h = 2.6f;
-
+static void draw_dam_and_water(void) {
     mesh_reset();
 
-    for (float x = min_x; x <= max_x + 0.01f; x += 16.0f) {
-        push_box(x, post_h * 0.5f, min_z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
-        push_box(x, post_h * 0.5f, max_z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
-    }
-    for (float z = min_z; z <= max_z + 0.01f; z += 16.0f) {
-        push_box(min_x, post_h * 0.5f, z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
-        push_box(max_x, post_h * 0.5f, z, 0.65f, post_h, 0.65f, 0.30f, 0.33f, 0.38f);
-    }
+    /* Vandflade på begge sider af dæmningen */
+    push_box(-95.0f, -2.6f, -25.0f, 140.0f, 0.4f, 280.0f, 0.06f, 0.17f, 0.24f);
+    push_box( 95.0f, -2.6f, -25.0f, 140.0f, 0.4f, 280.0f, 0.06f, 0.17f, 0.24f);
 
-    float span_x = max_x - min_x;
-    float mid_x  = (min_x + max_x) * 0.5f;
-    float span_z = max_z - min_z;
-    float mid_z  = (min_z + max_z) * 0.5f;
+    /* Dæmningens hovedkrop */
+    float span_z = DAM_MAX_Z - DAM_MIN_Z;
+    float mid_z  = (DAM_MAX_Z + DAM_MIN_Z) * 0.5f;
+    push_box(0.0f, -1.6f, mid_z, DAM_MAX_X - DAM_MIN_X, 3.2f, span_z, 0.27f, 0.30f, 0.33f);
 
-    push_box(mid_x, 0.65f, min_z, span_x, 0.26f, 0.28f, 0.22f, 0.25f, 0.29f);
-    push_box(mid_x, 2.05f, min_z, span_x, 0.26f, 0.28f, 0.78f, 0.46f, 0.14f);
-
-    push_box(mid_x, 0.65f, max_z, span_x, 0.26f, 0.28f, 0.22f, 0.25f, 0.29f);
-    push_box(mid_x, 2.05f, max_z, span_x, 0.26f, 0.28f, 0.78f, 0.46f, 0.14f);
-
-    push_box(min_x, 0.65f, mid_z, 0.28f, 0.26f, span_z, 0.22f, 0.25f, 0.29f);
-    push_box(min_x, 2.05f, mid_z, 0.28f, 0.26f, span_z, 0.78f, 0.46f, 0.14f);
-
-    push_box(max_x, 0.65f, mid_z, 0.28f, 0.26f, span_z, 0.22f, 0.25f, 0.29f);
-    push_box(max_x, 2.05f, mid_z, 0.28f, 0.26f, span_z, 0.78f, 0.46f, 0.14f);
-
-    for (int i = 0; i < NUM_COVERS; i++) {
-        const CoverBox *c = &covers[i];
-        push_box(c->x, c->sy * 0.5f, c->z, c->sx, c->sy, c->sz, 0.34f, 0.37f, 0.41f);
-        push_box(c->x, c->sy + 0.04f, c->z, c->sx * 0.92f, 0.08f, c->sz * 0.92f, 0.52f, 0.42f, 0.18f);
-        if (vert_count > MAX_VERTS - 256) {
-            mesh_flush();
-        }
+    /* Lavere syd-terrasse + rampe ned mod vandlinje/tårnfod */
+    push_box(0.0f, -1.75f, 37.0f, 18.0f, 0.7f, 18.0f, 0.22f, 0.25f, 0.28f);
+    for (int s = 0; s < 5; s++) {
+        float frac = (float)s / 4.0f;
+        float sz = 18.0f + frac * 10.0f;
+        float sy = -1.4f + frac * 1.4f;
+        push_box(0.0f, sy * 0.5f - 0.35f, sz, 13.0f, sy + 0.7f, 2.2f, 0.33f, 0.36f, 0.40f);
     }
 
-    mesh_flush();
-}
-
-static void draw_trees(void) {
-    mesh_reset();
-    for (int i = 0; i < NUM_TREES; i++) {
-        const Tree *t = &trees[i];
-        float trunk_h = t->height * 0.42f;
-        push_box(t->x, trunk_h * 0.5f, t->z, t->radius, trunk_h, t->radius,
-                 0.36f, 0.22f, 0.12f);
-
-        if (t->style == 0) {
-            push_cone_tier(t->x, trunk_h * 0.85f, t->z, t->radius * 3.0f, t->height * 0.42f,
-                           0.08f, 0.34f, 0.14f);
-            push_cone_tier(t->x, trunk_h * 0.85f + t->height * 0.25f, t->z, t->radius * 2.1f, t->height * 0.36f,
-                           0.12f, 0.44f, 0.18f);
-        } else if (t->style == 1) {
-            push_box(t->x, trunk_h + t->height * 0.22f, t->z, t->radius * 4.2f, t->height * 0.34f, t->radius * 4.2f,
-                     0.14f, 0.42f, 0.16f);
-        } else {
-            push_cone_tier(t->x, trunk_h * 0.8f, t->z, t->radius * 1.9f, t->height * 0.65f,
-                           0.06f, 0.28f, 0.16f);
-        }
-
-        if (vert_count > MAX_VERTS - 512) {
-            mesh_flush();
-        }
+    /* Rækværk langs vest- og østkanten */
+    for (float z = DAM_MIN_Z; z <= DAM_MAX_Z; z += 12.0f) {
+        push_box(DAM_MIN_X, 0.7f, z, 0.7f, 1.4f, 0.7f, 0.38f, 0.41f, 0.45f);
+        push_box(DAM_MAX_X, 0.7f, z, 0.7f, 1.4f, 0.7f, 0.38f, 0.41f, 0.45f);
     }
+    push_box(DAM_MIN_X, 1.15f, mid_z, 0.32f, 0.22f, span_z, 0.75f, 0.46f, 0.14f);
+    push_box(DAM_MAX_X, 1.15f, mid_z, 0.32f, 0.22f, span_z, 0.75f, 0.46f, 0.14f);
+
+    /* Vægge, gangbro-cover og tårnposter */
+    for (int i = 0; i < NUM_WALLS; i++) {
+        const WallBox *w = &walls[i];
+        push_box(w->x, w->sy * 0.5f, w->z, w->sx, w->sy, w->sz, w->r, w->g, w->b);
+        if (vert_count > MAX_VERTS - 256) mesh_flush();
+    }
+
+    /* Glidende nord-dør (skifter farve når aktiv/åben) */
+    float door_x = north_door.base_x + north_door.slide_offset;
+    if (console_node.active) {
+        push_box(door_x, north_door.y, north_door.z,
+                 north_door.width, north_door.height, north_door.thickness,
+                 0.16f, 0.65f, 0.72f);
+    } else {
+        push_box(door_x, north_door.y, north_door.z,
+                 north_door.width, north_door.height, north_door.thickness,
+                 0.68f, 0.36f, 0.16f);
+    }
+
     mesh_flush();
 }
 
 static void draw_console_node(void) {
     mesh_reset();
-    push_box(console_node.x, 0.5f, console_node.z, 1.4f, 1.0f, 1.4f, 0.28f, 0.30f, 0.36f);
+    push_box(console_node.x, 0.55f, console_node.z, 1.6f, 1.1f, 1.3f, 0.24f, 0.27f, 0.32f);
     if (console_node.active) {
-        push_box(console_node.x, 1.65f, console_node.z, 0.85f, 0.85f, 0.85f, 0.15f, 0.90f, 0.95f);
+        push_box(console_node.x, 1.75f, console_node.z, 1.0f, 0.9f, 0.85f, 0.15f, 0.90f, 0.95f);
     } else {
-        push_box(console_node.x, 1.65f, console_node.z, 0.85f, 0.85f, 0.85f, 0.90f, 0.35f, 0.18f);
+        push_box(console_node.x, 1.75f, console_node.z, 1.0f, 0.9f, 0.85f, 0.92f, 0.36f, 0.18f);
     }
     mesh_flush();
 }
@@ -896,12 +843,6 @@ static void draw_hud(void) {
         push_rect_2d(0, SCREEN_H - 12, SCREEN_W, SCREEN_H, 0.03f, 0.05f, 0.08f);
         push_rect_2d(0, 0, 22, SCREEN_H, 0.03f, 0.05f, 0.08f);
         push_rect_2d(SCREEN_W - 22, 0, SCREEN_W, SCREEN_H, 0.03f, 0.05f, 0.08f);
-
-        push_rect_2d(36, 26, 76, 29, 0.45f, 0.85f, 0.92f);
-        push_rect_2d(36, 26, 39, 66, 0.45f, 0.85f, 0.92f);
-        push_rect_2d(SCREEN_W - 76, 26, SCREEN_W - 36, 29, 0.45f, 0.85f, 0.92f);
-        push_rect_2d(SCREEN_W - 39, 26, SCREEN_W - 36, 66, 0.45f, 0.85f, 0.92f);
-
         push_rect_2d(cx - 1.5f, cy - 1.5f, cx + 1.5f, cy + 1.5f, 1.0f, 0.30f, 0.22f);
     }
 
@@ -922,30 +863,14 @@ static void draw_hud(void) {
         push_rect_2d(cx + hm_gap, cy + hm_gap, cx + hm_len, cy + hm_len, 1.0f, 0.28f, 0.22f);
     }
 
-    float hp_max = (player.max_health > 0.0f) ? player.max_health : 100.0f;
-    float hp_frac = player.health / hp_max;
-    if (hp_frac < 0.0f) hp_frac = 0.0f;
-    if (hp_frac > 1.0f) hp_frac = 1.0f;
-    float hp_r = (hp_frac > 0.5f) ? 0.20f : ((hp_frac > 0.25f) ? 0.95f : 0.92f);
-    float hp_g = (hp_frac > 0.5f) ? 0.86f : ((hp_frac > 0.25f) ? 0.72f : 0.24f);
-    float hp_b = (hp_frac > 0.5f) ? 0.48f : 0.20f;
+    float hp_frac = player.health / (player.max_health > 0.0f ? player.max_health : 100.0f);
     push_rect_2d(20, 14, 190, 22, 0.08f, 0.11f, 0.14f);
-    push_rect_2d(20, 14, 20 + hp_frac * 170.0f, 22, hp_r, hp_g, hp_b);
+    push_rect_2d(20, 14, 20 + hp_frac * 170.0f, 22, 0.20f, 0.86f, 0.48f);
 
     float score_frac = (float)player.score / (NUM_TARGETS * 100.0f);
     if (score_frac > 1.0f) score_frac = 1.0f;
     push_rect_2d(20, 26, 190, 32, 0.08f, 0.11f, 0.14f);
     push_rect_2d(20, 26, 20 + score_frac * 170.0f, 32, 0.30f, 0.88f, 0.62f);
-
-    if (player.crouching) {
-        push_rect_2d(20, 38, 56, 42, 0.92f, 0.72f, 0.24f);
-    }
-    if (player.action_flash > 0.0f || console_node.active) {
-        push_rect_2d(62, 38, 108, 42, 0.22f, 0.85f, 0.95f);
-    }
-    if (player.zoomed) {
-        push_rect_2d(114, 38, 154, 42, 0.55f, 0.78f, 1.0f);
-    }
 
     for (int i = 0; i < NUM_TARGETS; i++) {
         float tx0 = 202.0f + i * 13.0f;
@@ -958,8 +883,7 @@ static void draw_hud(void) {
 
     float cdx = player.x - console_node.x;
     float cdz = player.z - console_node.z;
-    float cdist = sqrtf(cdx * cdx + cdz * cdz);
-    if (cdist <= console_node.radius) {
+    if (sqrtf(cdx * cdx + cdz * cdz) <= console_node.radius) {
         push_rect_2d(SCREEN_W - 64, 14, SCREEN_W - 20, 22, 0.22f, 0.90f, 0.95f);
     }
 
@@ -976,9 +900,9 @@ int main(int argc, char *argv[]) {
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
-    glClearColor(0.34f, 0.46f, 0.52f, 1.0f);
+    glClearColor(0.30f, 0.43f, 0.50f, 1.0f);
 
-    init_world();
+    init_dam_level();
     audio_init();
 
     SceCtrlData pad, prev_pad;
@@ -1000,18 +924,15 @@ int main(int argc, char *argv[]) {
         }
 
         if ((pad.buttons & SCE_CTRL_START) && !(prev_pad.buttons & SCE_CTRL_START)) {
-            init_world();
+            init_dam_level();
         }
-
         if ((pad.buttons & SCE_CTRL_TRIANGLE) && !(prev_pad.buttons & SCE_CTRL_TRIANGLE)) {
             player.crouching = !player.crouching;
             audio_play_crouch(player.crouching);
         }
-
         if ((pad.buttons & SCE_CTRL_CIRCLE) && !(prev_pad.buttons & SCE_CTRL_CIRCLE)) {
             activate_nearby();
         }
-
         if ((pad.buttons & SCE_CTRL_CROSS) && !(prev_pad.buttons & SCE_CTRL_CROSS) && player.grounded) {
             player.vel_y = 8.2f;
             player.grounded = false;
@@ -1052,14 +973,15 @@ int main(int argc, char *argv[]) {
         player.x += (fwd_x * (-ly) + right_x * lx) * move_speed * dt;
         player.z += (fwd_z * (-ly) + right_z * lx) * move_speed * dt;
 
-        resolve_world_collisions();
+        resolve_wall_collisions();
 
-        if (player.x < WORLD_MIN_X) player.x = WORLD_MIN_X;
-        if (player.x > WORLD_MAX_X) player.x = WORLD_MAX_X;
-        if (player.z < WORLD_MIN_Z) player.z = WORLD_MIN_Z;
-        if (player.z > WORLD_MAX_Z) player.z = WORLD_MAX_Z;
+        if (player.x < DAM_MIN_X + PLAYER_RADIUS) player.x = DAM_MIN_X + PLAYER_RADIUS;
+        if (player.x > DAM_MAX_X - PLAYER_RADIUS) player.x = DAM_MAX_X - PLAYER_RADIUS;
+        if (player.z < DAM_MIN_Z + PLAYER_RADIUS) player.z = DAM_MIN_Z + PLAYER_RADIUS;
+        if (player.z > DAM_MAX_Z - PLAYER_RADIUS) player.z = DAM_MAX_Z - PLAYER_RADIUS;
 
-        float target_eye = player.crouching ? 1.05f : 2.0f;
+        float ground_y = get_ground_height_at(player.x, player.z);
+        float target_eye = ground_y + (player.crouching ? 1.05f : 2.0f);
         player.eye_height += (target_eye - player.eye_height) * 0.22f;
 
         float pre_land_vel_y = player.vel_y;
@@ -1082,6 +1004,7 @@ int main(int argc, char *argv[]) {
             fire_cooldown = 0.22f;
         }
 
+        update_dam_door(dt);
         update_moving_targets(dt);
 
         glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -1101,9 +1024,7 @@ int main(int argc, char *argv[]) {
         glRotatef(-player.yaw,   0.0f, 1.0f, 0.0f);
         glTranslatef(-player.x, -player.y, -player.z);
 
-        draw_ground();
-        draw_bounds_and_cover();
-        draw_trees();
+        draw_dam_and_water();
         draw_console_node();
         draw_targets();
         draw_hud();
